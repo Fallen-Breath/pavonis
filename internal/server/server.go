@@ -148,7 +148,7 @@ func NewPavonisServer(cfg *config.Config) (*PavonisServer, error) {
 		sortHandlers(handlers)
 	}
 
-	if cfg.Diagnostics.Enabled {
+	if cfg.Diagnostics.Enabled && *cfg.Diagnostics.Metrics.Enabled {
 		unregisterMetrics, err := metrics.RegisterRuntimeMetrics(helperFactory.ReadRequestProxyBlockStates)
 		if err != nil {
 			server.Shutdown()

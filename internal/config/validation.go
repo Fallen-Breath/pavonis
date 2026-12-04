@@ -41,12 +41,36 @@ func (cfg *Config) validateValues() error {
 	if *cfg.Server.IdleTimeout <= 0 {
 		return fmt.Errorf("server.idle_timeout must be > 0, value: %v", *cfg.Server.IdleTimeout)
 	}
-	if cfg.Diagnostics.Enabled && *cfg.Diagnostics.Listen == "" {
-		return fmt.Errorf("diagnostics.listen must not be empty when diagnostics is enabled")
-	}
 	if !slices.Contains(*cfg.Server.TrustedProxyIps, "*") {
 		if _, err := utils.NewIpPool(*cfg.Server.TrustedProxyIps); err != nil {
 			return fmt.Errorf("bad TrustedProxyIps value %+q: %v", *cfg.Server.TrustedProxyIps, err)
+		}
+	}
+
+	// Diagnostics
+	if cfg.Diagnostics.Enabled && *cfg.Diagnostics.Listen == "" {
+		return fmt.Errorf("diagnostics.listen must not be empty when diagnostics is enabled")
+	}
+	metricsPath := *cfg.Diagnostics.Metrics.Path
+	if err := validateEscapedPath(metricsPath); err != nil {
+		return fmt.Errorf("diagnostics.metrics.path: %w", err)
+	}
+	if metricsPath == "/" {
+		return fmt.Errorf("diagnostics.metrics.path conflicts with the diagnostics root")
+	}
+	pprofPrefix := *cfg.Diagnostics.Pprof.PathPrefix
+	if pprofPrefix == "" {
+		return fmt.Errorf("diagnostics.pprof.path_prefix must not be empty")
+	}
+	if pprofPrefix == "/" {
+		return fmt.Errorf("diagnostics.pprof.path_prefix conflicts with the diagnostics root")
+	}
+	if err := validatePathPrefix(pprofPrefix); err != nil {
+		return fmt.Errorf("diagnostics.pprof.path_prefix: %w", err)
+	}
+	if *cfg.Diagnostics.Metrics.Enabled && cfg.Diagnostics.Pprof.Enabled {
+		if _, overlaps := utils.CutPathPrefix(metricsPath, pprofPrefix); overlaps {
+			return fmt.Errorf("diagnostics.metrics.path %q conflicts with diagnostics.pprof.path_prefix %q", metricsPath, pprofPrefix)
 		}
 	}
 

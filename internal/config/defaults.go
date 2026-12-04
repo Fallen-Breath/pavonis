@@ -168,6 +168,16 @@ func (cfg *Config) applyDefaultsAndNormalize() error {
 		cfg.Diagnostics.Listen = utils.ToPtr("127.0.0.1:6009")
 	}
 
+	if cfg.Diagnostics.Metrics.Enabled == nil {
+		cfg.Diagnostics.Metrics.Enabled = utils.ToPtr(true)
+	}
+	if cfg.Diagnostics.Metrics.Path == nil {
+		cfg.Diagnostics.Metrics.Path = utils.ToPtr("/metrics")
+	}
+	if cfg.Diagnostics.Pprof.PathPrefix == nil {
+		cfg.Diagnostics.Pprof.PathPrefix = utils.ToPtr("/debug/pprof")
+	}
+
 	// Site
 	fillDefaultIds(cfg.Sites, "site", func(s *SiteConfig) *string { return &s.Id })
 	for siteIdx, siteCfg := range cfg.Sites {

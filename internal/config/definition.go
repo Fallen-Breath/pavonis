@@ -211,9 +211,21 @@ type ClientQuotaConfig struct {
 	RequestPerHour     *float64 `yaml:"request_per_hour"`
 }
 
+type DiagnosticsMetricsConfig struct {
+	Enabled *bool   `yaml:"enabled"`
+	Path    *string `yaml:"path"`
+}
+
+type DiagnosticsPprofConfig struct {
+	Enabled    bool    `yaml:"enabled"`
+	PathPrefix *string `yaml:"path_prefix"`
+}
+
 type DiagnosticsConfig struct {
-	Enabled bool    `yaml:"enabled"`
-	Listen  *string `yaml:"listen"`
+	Enabled bool                     `yaml:"enabled"`
+	Listen  *string                  `yaml:"listen"`
+	Metrics DiagnosticsMetricsConfig `yaml:"metrics"`
+	Pprof   DiagnosticsPprofConfig   `yaml:"pprof"`
 }
 
 type Config struct {

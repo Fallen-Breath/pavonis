@@ -12,8 +12,8 @@ The `diagnostics` section configures Pavonis's internal diagnostics service, whi
 When enabled, the diagnostics service provides the following on its listen address:
 
 - `/`: Pavonis version
-- `/metrics`: Prometheus metrics
-- `/debug/pprof/`: Go pprof profiling
+- `/metrics`: Prometheus metrics, enabled by default and configurable via `metrics`
+- `/debug/pprof/`: Go pprof profiling, disabled by default and configurable via `pprof`
 
 ## Fields
 
@@ -21,22 +21,49 @@ When enabled, the diagnostics service provides the following on its listen addre
 |-------|------|---------|-------------|
 | `enabled` | `bool` | `false` | Whether to enable the diagnostics service |
 | `listen` | `string` | `127.0.0.1:6009` | Listen address for the diagnostics service |
+| `metrics` | [`DiagnosticsMetricsConfig`](#diagnosticsmetricsconfig) | See below | Prometheus metrics endpoint configuration |
+| `pprof` | [`DiagnosticsPprofConfig`](#diagnosticspprofconfig) | See below | Go pprof profiling endpoint configuration |
+
+## DiagnosticsMetricsConfig
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `enabled` | `bool` | `true` | Whether to enable the Prometheus metrics endpoint |
+| `path` | `string` | `/metrics` | Exact request path for the metrics endpoint, must start with `/` and cannot be `/` |
+
+## DiagnosticsPprofConfig
+
+The `pprof` endpoints expose runtime and memory information, and profiling adds overhead, so it is disabled by default. Enable it only when troubleshooting and restrict who can reach it.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `enabled` | `bool` | `false` | Whether to enable the Go pprof profiling endpoints |
+| `path_prefix` | `string` | `/debug/pprof` | Path prefix for pprof endpoints, must start with `/` and must not end with `/` |
+
+When enabled, the pprof index and profiling endpoints are served under `<path_prefix>/`. When both `metrics` and `pprof` are enabled, `metrics.path` cannot equal `pprof.path_prefix` or fall under it.
 
 ## Configuration Examples
 
 ### Enable the Diagnostics Service
+
+By default, only `metrics` is enabled and `pprof` remains disabled:
 
 ```yaml
 diagnostics:
   enabled: true
 ```
 
-### Custom Listen Address
+### Enable pprof with Custom Paths
 
 ```yaml
 diagnostics:
   enabled: true
   listen: 127.0.0.1:9090
+  metrics:
+    path: /internal/metrics
+  pprof:
+    enabled: true
+    path_prefix: /internal/pprof
 ```
 
 ## Notes

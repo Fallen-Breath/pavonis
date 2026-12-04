@@ -136,8 +136,15 @@ func (cfg *Config) dumpGlobal() {
 		table.addLines("limit group "+group.Id, group.dumpLines()...)
 	}
 
-	if cfg.Diagnostics.Enabled {
-		table.add("diagnostics", *cfg.Diagnostics.Listen)
+	if diag := cfg.Diagnostics; diag.Enabled {
+		lines := []string{*diag.Listen}
+		if *diag.Metrics.Enabled {
+			lines = append(lines, "metrics "+*diag.Metrics.Path)
+		}
+		if diag.Pprof.Enabled {
+			lines = append(lines, "pprof "+*diag.Pprof.PathPrefix+"/")
+		}
+		table.addLines("diagnostics", lines...)
 	}
 	table.log()
 }
