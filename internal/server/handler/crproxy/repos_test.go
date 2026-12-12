@@ -51,38 +51,41 @@ func TestExtractReposNameFromV1Path(t *testing.T) {
 	}
 }
 
-func TestExtractReposNameFromV2Path(t *testing.T) {
+func TestParseV2Path(t *testing.T) {
 	for _, tc := range []struct {
-		path string
-		want []string
+		path          string
+		wantName      []string
+		wantOperation string
 	}{
-		{"/v2/foo/manifests/latest", []string{"foo"}},
-		{"/v2/someone/somerepos/blobs/sha256:abc123", []string{"someone", "somerepos"}},
-		{"/v2/foo/bar/baz/tags/list", []string{"foo", "bar", "baz"}},
-		{"/v2/org/image/referrers/sha256:abc123", []string{"org", "image"}},
-		{"/v2/org/blobs/uploads/", []string{"org"}},
-		{"/v2/org/blobs/uploads/session.id_a-=", []string{"org"}},
+		{"/v2/foo/manifests/latest", []string{"foo"}, "manifests"},
+		{"/v2/someone/somerepos/blobs/sha256:abc123", []string{"someone", "somerepos"}, "blobs"},
+		{"/v2/foo/bar/baz/tags/list", []string{"foo", "bar", "baz"}, "tags"},
+		{"/v2/org/image/referrers/sha256:abc123", []string{"org", "image"}, "referrers"},
+		{"/v2/org/blobs/uploads/", []string{"org"}, "blobs"},
+		{"/v2/org/blobs/uploads/session.id_a-=", []string{"org"}, "blobs"},
 		// Repository segments may have the same names as API operations
-		{"/v2/org/blobs/uploads/manifests/latest", []string{"org", "blobs", "uploads"}},
-		{"/v2/org/tags/list/tags/list", []string{"org", "tags", "list"}},
-		{"/v2/org/manifests/x/blobs/uploads/id", []string{"org", "manifests", "x"}},
+		{"/v2/org/blobs/uploads/manifests/latest", []string{"org", "blobs", "uploads"}, "manifests"},
+		{"/v2/org/tags/list/tags/list", []string{"org", "tags", "list"}, "tags"},
+		{"/v2/org/manifests/x/blobs/uploads/id", []string{"org", "manifests", "x"}, "blobs"},
 		// Operation keywords are also valid tags and opaque upload IDs
-		{"/v2/org/manifests/blobs", []string{"org"}},
-		{"/v2/org/blobs/uploads/uploads", []string{"org"}},
+		{"/v2/org/manifests/blobs", []string{"org"}, "manifests"},
+		{"/v2/org/blobs/uploads/uploads", []string{"org"}, "blobs"},
 		// A registry redirect must not let trailing-slash variants evade repository checks
-		{"/v2/org/manifests/latest/", []string{"org"}},
-		{"/v2/org/tags/list//", []string{"org"}},
-		{"/v2/org/blobs/uploads", []string{"org"}},
+		{"/v2/org/manifests/latest/", []string{"org"}, "manifests"},
+		{"/v2/org/tags/list//", []string{"org"}, "tags"},
+		{"/v2/org/blobs/uploads", []string{"org"}, "blobs"},
 	} {
-		got, ok := extractReposNameFromV2Path(tc.path)
+		name, operation, ok := parseV2Path(tc.path)
 		require.True(t, ok, tc.path)
-		require.Equal(t, tc.want, got, tc.path)
+		require.Equal(t, tc.wantName, name, tc.path)
+		require.Equal(t, tc.wantOperation, operation, tc.path)
 	}
 
 	for _, path := range []string{"/v2/", "/v2/_catalog"} {
-		got, ok := extractReposNameFromV2Path(path)
+		name, operation, ok := parseV2Path(path)
 		require.True(t, ok, path)
-		require.Nil(t, got, path)
+		require.Nil(t, name, path)
+		require.Empty(t, operation, path)
 	}
 
 	for _, path := range []string{
@@ -99,9 +102,10 @@ func TestExtractReposNameFromV2Path(t *testing.T) {
 		"/v2/open/../org/image/manifests/latest",
 		"/v2/org/image/manifests/latest/.",
 	} {
-		got, ok := extractReposNameFromV2Path(path)
+		name, operation, ok := parseV2Path(path)
 		require.False(t, ok, path)
-		require.Nil(t, got, path)
+		require.Nil(t, name, path)
+		require.Empty(t, operation, path)
 	}
 }
 

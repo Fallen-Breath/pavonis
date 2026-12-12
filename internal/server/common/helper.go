@@ -24,9 +24,23 @@ type RequestHelper struct {
 	requestHelperCommon
 	siteId              string
 	proxyPool           *requestproxy.Pool
+	lookupProxyPool     func(string) (*requestproxy.Pool, error)
 	ipPoolStrategy      config.IpPoolStrategy
 	checkDirectDialAddr func(netip.AddrPort) error
 	transportOverride   http.RoundTripper
+}
+
+func (h *RequestHelper) WithProxyPool(id *string) (*RequestHelper, error) {
+	if id == nil {
+		return h, nil
+	}
+	pool, err := h.lookupProxyPool(*id)
+	if err != nil {
+		return nil, err
+	}
+	newHelper := *h
+	newHelper.proxyPool = pool
+	return &newHelper, nil
 }
 
 // The returned helper shares the connection pool with h, so h must not have sent any request

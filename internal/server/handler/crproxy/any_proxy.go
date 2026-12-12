@@ -17,9 +17,10 @@ import (
 )
 
 type anyProxyHandler struct {
-	info     *handler.Info
-	helper   *common.RequestHelper
-	settings *config.ContainerRegistryAnySiteSettings
+	info       *handler.Info
+	helper     *common.RequestHelper
+	blobHelper *common.RequestHelper
+	settings   *config.ContainerRegistryAnySiteSettings
 
 	selfUrl   *url.URL
 	authMgr   *auth.UserManager
@@ -40,18 +41,23 @@ func NewContainerRegistryAnyHandler(info *handler.Info, helper *common.RequestHe
 	if err != nil {
 		return nil, fmt.Errorf("invalid SelfUrl %v: %v", info.SelfUrl, err)
 	}
+	blobHelper, err := helper.WithProxyPool(settings.BlobProxyPool)
+	if err != nil {
+		return nil, err
+	}
 	authMgr, err := auth.NewUserManager(info.Id, settings.Auth)
 	if err != nil {
 		return nil, fmt.Errorf("failed to build auth user list: %v", err)
 	}
 	h := &anyProxyHandler{
-		info:      info,
-		helper:    helper,
-		settings:  settings,
-		selfUrl:   selfUrl,
-		authMgr:   authMgr,
-		whitelist: newRegistryReposList(settings.ReposWhitelist),
-		blacklist: newRegistryReposList(settings.ReposBlacklist),
+		info:       info,
+		helper:     helper,
+		blobHelper: blobHelper,
+		settings:   settings,
+		selfUrl:    selfUrl,
+		authMgr:    authMgr,
+		whitelist:  newRegistryReposList(settings.ReposWhitelist),
+		blacklist:  newRegistryReposList(settings.ReposBlacklist),
 	}
 	return h, nil
 }
@@ -137,7 +143,7 @@ func (h *anyProxyHandler) serveV2(ctx *context.RequestContext, w http.ResponseWr
 		http.Error(w, "Invalid registry host", http.StatusBadRequest)
 		return
 	}
-	reposName, ok := extractReposNameFromV2Path(upstreamPath)
+	reposName, operation, ok := parseV2Path(upstreamPath)
 	if !ok || len(reposName) == 0 {
 		http.Error(w, http.StatusText(http.StatusNotFound), http.StatusNotFound)
 		return
@@ -167,7 +173,11 @@ func (h *anyProxyHandler) serveV2(ctx *context.RequestContext, w http.ResponseWr
 	upstreamUrl.RawPath = ""
 
 	responseModifier := h.createV2ResponseModifier(registry, hasToken)
-	h.helper.RunReverseProxy(ctx, w, r, &upstreamUrl, common.WithResponseModifier(responseModifier))
+	helper := h.helper
+	if operation == "blobs" {
+		helper = h.blobHelper
+	}
+	helper.RunReverseProxy(ctx, w, r, &upstreamUrl, common.WithResponseModifier(responseModifier))
 }
 
 func (h *anyProxyHandler) checkReposWhitelist(ctx *context.RequestContext, w http.ResponseWriter, registry string, reposName []string) bool {

@@ -90,6 +90,80 @@ sites:
 	}
 }
 
+func TestRequestProxyBlobPoolSelection(t *testing.T) {
+	destination := startTestDestination(t)
+	a := startTestForwardProxy(t, "a")
+	b := startTestForwardProxy(t, "b")
+	var cfg config.Config
+	require.NoError(t, yaml.Unmarshal([]byte(fmt.Sprintf(`
+request:
+  proxy:
+    servers:
+      - {id: a, url: "%s"}
+      - {id: b, url: "%s"}
+    pools:
+      - {id: main, servers: [{ref: a}]}
+      - {id: blobs, servers: [{ref: b}]}
+sites:
+  - mode: container_registry_single
+    host: single.test
+    self_url: https://single.test
+    request_proxy_pool: main
+    settings:
+      upstream_v2_url: "%[3]s/v2"
+      allow_push: true
+      blob_proxy_pool: direct
+  - mode: container_registry_single
+    host: inherit.test
+    self_url: https://inherit.test
+    request_proxy_pool: main
+    settings: {upstream_v2_url: "%[3]s/v2"}
+  - mode: container_registry_any
+    host: any.test
+    self_url: https://any.test
+    request_proxy_pool: main
+    settings: {blob_proxy_pool: blobs}
+`, a.URL, b.URL, destination.URL)), &cfg))
+	require.NoError(t, cfg.Init())
+	s, err := NewPavonisServer(&cfg)
+	require.NoError(t, err)
+	defer s.Shutdown()
+
+	for _, tc := range []struct{ host, method, path, via string }{
+		{"single.test", http.MethodGet, "/v2/org/image/manifests/latest", "a"},
+		{"single.test", http.MethodGet, "/v2/org/image/blobs/sha256:abc", ""},
+		{"single.test", http.MethodPatch, "/v2/org/image/blobs/uploads/id", ""},
+		{"inherit.test", http.MethodGet, "/v2/org/image/blobs/sha256:abc", "a"},
+	} {
+		before := len(destination.Requests())
+		r := httptest.NewRequest(tc.method, tc.path, nil)
+		r.Host = tc.host
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		require.Equal(t, http.StatusOK, w.Code, tc.path)
+		require.Len(t, destination.Requests(), before+1, tc.path)
+		require.Equal(t, tc.via, destination.requireLastRequest(t).via, tc.path)
+	}
+
+	// Any-registry requests use HTTPS. The proxy receives CONNECT before TLS verification fails.
+	registry := httptest.NewTLSServer(http.NotFoundHandler())
+	t.Cleanup(registry.Close)
+	for _, tc := range []struct {
+		path  string
+		proxy *testForwardProxy
+	}{
+		{"/org/image/manifests/latest", a},
+		{"/org/image/blobs/sha256:abc", b},
+	} {
+		before := len(tc.proxy.Requests())
+		r := httptest.NewRequest(http.MethodGet, "/v2/"+registry.Listener.Addr().String()+tc.path, nil)
+		r.Host = "any.test"
+		s.ServeHTTP(httptest.NewRecorder(), r)
+		require.Len(t, tc.proxy.Requests(), before+1, tc.path)
+		require.Equal(t, http.MethodConnect, tc.proxy.requireLastRequest(t).method, tc.path)
+	}
+}
+
 func TestRequestProxyPrefersFirstServer(t *testing.T) {
 	destination := startTestDestination(t)
 	p1 := startTestForwardProxy(t, "p1")

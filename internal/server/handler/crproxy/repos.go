@@ -80,9 +80,14 @@ func extractReposNameFromV1Path(path string) *[]string {
 	return nil
 }
 
+func extractReposNameFromV2Path(path string) (name []string, ok bool) {
+	name, _, ok = parseV2Path(path)
+	return name, ok
+}
+
 // A recognized route returns ok=true. A nil name then denotes a registry-wide
 // endpoint, while ok=false means the repository cannot be determined safely.
-func extractReposNameFromV2Path(path string) (name []string, ok bool) {
+func parseV2Path(path string) (name []string, operation string, ok bool) {
 	// https://distribution.github.io/distribution/spec/api/#detail
 	// Possible paths:
 	//
@@ -94,23 +99,23 @@ func extractReposNameFromV2Path(path string) (name []string, ok bool) {
 	//     "/v2/<name>/referrers/<digest>"
 	//     "/v2/<name>/tags/list"
 	if path == "/v2/" || path == "/v2/_catalog" {
-		return nil, true
+		return nil, "", true
 	}
 	if !strings.HasPrefix(path, "/v2/") {
-		return nil, false
+		return nil, "", false
 	}
 	// Registries may redirect trailing-slash variants to the same resource.
-	// Ignore those slashes for access checks without changing the forwarded path.
+	// Ignore those slashes for matching without changing the forwarded path.
 	parts := strings.Split(strings.TrimRight(path[len("/v2/"):], "/"), "/")
 	n := len(parts)
 	if n < 3 {
-		return nil, false
+		return nil, "", false
 	}
 	// Do not guess which repository an upstream would choose after cleaning a
 	// path with empty or dot segments, including segments in operation parameters.
 	for _, part := range parts {
 		if part == "" || part == "." || part == ".." {
-			return nil, false
+			return nil, "", false
 		}
 	}
 
@@ -131,9 +136,9 @@ func extractReposNameFromV2Path(path string) (name []string, ok bool) {
 		name = parts[:n-2]
 	// No supported repository operation suffix.
 	default:
-		return nil, false
+		return nil, "", false
 	}
-	return name, true
+	return name, parts[len(name)], true
 }
 
 func checkAndApplyWhitelists(whitelist *reposList, blacklist *reposList, w http.ResponseWriter, reposName []string) bool {

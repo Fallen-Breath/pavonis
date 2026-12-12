@@ -114,8 +114,14 @@ func (cfg *Config) validateValues() error {
 	}
 	siteIdxById := make(map[string]int)
 	for siteIdx, siteCfg := range cfg.Sites {
-		if pool := siteCfg.RequestProxyPool; pool != nil && !poolIds[*pool] {
-			return fmt.Errorf("sites[%d].request_proxy_pool: unknown pool %q", siteIdx, *pool)
+		checkProxyPool := func(pool *string, field string) error {
+			if pool != nil && !poolIds[*pool] {
+				return fmt.Errorf("sites[%d].%s: unknown pool %q", siteIdx, field, *pool)
+			}
+			return nil
+		}
+		if err := checkProxyPool(siteCfg.RequestProxyPool, "request_proxy_pool"); err != nil {
+			return err
 		}
 		if siteCfg.QuotaGroup != "" && !groupIds[siteCfg.QuotaGroup] {
 			return fmt.Errorf("sites[%d].quota_group %+q is not defined in resource_limit.groups", siteIdx, siteCfg.QuotaGroup)
@@ -154,6 +160,9 @@ func (cfg *Config) validateValues() error {
 		switch *siteCfg.Mode {
 		case SiteModeContainerRegistrySingle:
 			settings := siteCfg.Settings.(*ContainerRegistrySingleSiteSettings)
+			if err := checkProxyPool(settings.BlobProxyPool, "settings.blob_proxy_pool"); err != nil {
+				return err
+			}
 			checkSelfUrlReason = utils.ToPtr(fmt.Sprintf("site mode is %s", *siteCfg.Mode))
 			if settings.UpstreamV1Url != nil {
 				if err := checkUrl(*settings.UpstreamV1Url, "settings.upstream_v1_url", httpUrlRule{allowPath: true}); err != nil {
@@ -173,6 +182,9 @@ func (cfg *Config) validateValues() error {
 			}
 		case SiteModeContainerRegistryAny:
 			settings := siteCfg.Settings.(*ContainerRegistryAnySiteSettings)
+			if err := checkProxyPool(settings.BlobProxyPool, "settings.blob_proxy_pool"); err != nil {
+				return err
+			}
 			checkSelfUrlReason = utils.ToPtr(fmt.Sprintf("site mode is %s", *siteCfg.Mode))
 			if err := settings.Auth.validate(); err != nil {
 				return fmt.Errorf("[site%d] %v", siteIdx, err)

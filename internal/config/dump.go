@@ -215,12 +215,14 @@ var (
 
 func (s *ContainerRegistrySingleSiteSettings) dump(table *dumpTable) {
 	table.addLines("upstream", prefixOptionalString("v1", s.UpstreamV1Url), prefixOptionalString("v2", s.UpstreamV2Url), prefixOptionalString("auth realm", s.UpstreamAuthRealmUrl))
+	table.add("blobs", prefixOptionalString("proxy pool", s.BlobProxyPool))
 	table.add("access", chooseString(*s.AllowPush, "pull and push", "pull only"), "list "+formatOnOff(*s.AllowList))
 	s.Auth.dump(table)
 	dumpRepos(table, s.ReposWhitelist, s.ReposBlacklist)
 }
 
 func (s *ContainerRegistryAnySiteSettings) dump(table *dumpTable) {
+	table.add("blobs", prefixOptionalString("proxy pool", s.BlobProxyPool))
 	table.add("access", "pull only", "list "+formatOnOff(*s.AllowList))
 	s.Auth.dump(table)
 	dumpRepos(table, s.ReposWhitelist, s.ReposBlacklist)

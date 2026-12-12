@@ -26,6 +26,7 @@ The `container_registry_single` mode requires `self_url`, containing only the sc
 | `upstream_v2_url` | `string` | see above | The upstream registry's `/v2` endpoint URL (no trailing `/`). Required when either of the other two URLs is set |
 | `upstream_v1_url` | `string` | see above | The upstream registry's `/v1` endpoint URL (optional, no trailing `/`) |
 | `upstream_auth_realm_url` | `string` | auto-discovered | Upstream auth realm URL |
+| `blob_proxy_pool` | `string` | same as [`request_proxy_pool`](../config/sites) | The [request proxy pool](../config/request#requestproxypoolconfig) used for blob requests such as pulls and pushes. Set `direct` for direct connections |
 | `allow_push` | `bool` | `false` | Whether to allow push operations (`PUT`/`POST`/`PATCH`/`DELETE` requests under `/v2`). Does not affect `/auth` |
 | `allow_list` | `bool` | `false` | Whether to allow listing: the `_catalog`, `tags/list` and `referrers` endpoints, and the `/v1` API (used by `docker search`) |
 | `repos_whitelist` | `[]string` | `[]` | Repository allowlist |
@@ -176,3 +177,18 @@ sites:
         - 'library/*'     # official images only
         - 'my-org/*'
 ```
+
+### Separate Proxy Pool for Blobs
+
+```yaml
+sites:
+  - id: dockerhub
+    host: docker.example.com
+    mode: container_registry_single
+    self_url: https://docker.example.com
+    request_proxy_pool: main
+    settings:
+      blob_proxy_pool: direct
+```
+
+Auth, manifest and other API requests go through the `main` pool, while blob requests such as image layers connect directly to save proxy bandwidth.

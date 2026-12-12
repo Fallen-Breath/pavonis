@@ -26,6 +26,7 @@ order: 2
 | `upstream_v2_url` | `string` | 见上方 | 上游仓库的 `/v2` 端点 URL（不含尾部 `/`）。填写了另外两个 URL 之一时必填 |
 | `upstream_v1_url` | `string` | 见上方 | 上游仓库的 `/v1` 端点 URL（可选，不含尾部 `/`）|
 | `upstream_auth_realm_url` | `string` | 自动发现 | 上游认证 realm URL |
+| `blob_proxy_pool` | `string` | 同站点的 [`request_proxy_pool`](../config/sites) | Blob 请求使用的[请求代理池](../config/request#requestproxypoolconfig)，填 `direct` 表示直连。适用于拉取、推送等 Blob 操作 |
 | `allow_push` | `bool` | `false` | 是否允许 push 操作（`/v2` 下的 `PUT`/`POST`/`PATCH`/`DELETE` 请求）。不影响 `/auth` |
 | `allow_list` | `bool` | `false` | 是否允许列举类操作：`_catalog`、`tags/list`、`referrers` 接口，以及 `/v1` API（`docker search` 使用） |
 | `repos_whitelist` | `[]string` | `[]` | 仓库白名单 |
@@ -176,3 +177,18 @@ sites:
         - 'library/*'     # 只允许官方镜像
         - 'my-org/*'
 ```
+
+### 为 Blob 请求单独指定代理池
+
+```yaml
+sites:
+  - id: dockerhub
+    host: docker.example.com
+    mode: container_registry_single
+    self_url: https://docker.example.com
+    request_proxy_pool: main
+    settings:
+      blob_proxy_pool: direct
+```
+
+认证、Manifest 等请求走 `main` 代理池，镜像层等 Blob 请求直连上游，避免大流量占用代理带宽。

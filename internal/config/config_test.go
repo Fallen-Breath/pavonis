@@ -308,6 +308,14 @@ func TestInitRejectsInvalidSiteValues(t *testing.T) {
 		{"unknown site proxy pool", &Config{Sites: []*SiteConfig{{
 			Mode: ToPtr(SiteModeSpeedTest), Host: SiteHosts{"*"}, RequestProxyPool: ToPtr("missing"),
 		}}}, "sites[0].request_proxy_pool"},
+		{"unknown single registry blob proxy pool", &Config{Sites: []*SiteConfig{{
+			Mode: ToPtr(SiteModeContainerRegistrySingle), Host: SiteHosts{"*"}, SelfUrl: "https://proxy.test",
+			Settings: &ContainerRegistrySingleSiteSettings{BlobProxyPool: ToPtr("missing")},
+		}}}, "sites[0].settings.blob_proxy_pool"},
+		{"unknown any registry blob proxy pool", &Config{Sites: []*SiteConfig{{
+			Mode: ToPtr(SiteModeContainerRegistryAny), Host: SiteHosts{"*"}, SelfUrl: "https://proxy.test",
+			Settings: &ContainerRegistryAnySiteSettings{BlobProxyPool: ToPtr("missing")},
+		}}}, "sites[0].settings.blob_proxy_pool"},
 		{"npm missing self URL", &Config{Sites: []*SiteConfig{{Mode: ToPtr(SiteModeNpm), Host: SiteHosts{"*"}}}}, "self_url"},
 		{"pypi half configured", func() *Config {
 			mode := SiteModePypi

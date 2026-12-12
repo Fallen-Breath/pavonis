@@ -21,9 +21,10 @@ import (
 )
 
 type singleProxyHandler struct {
-	info     *handler.Info
-	helper   *common.RequestHelper
-	settings *config.ContainerRegistrySingleSiteSettings
+	info       *handler.Info
+	helper     *common.RequestHelper
+	blobHelper *common.RequestHelper
+	settings   *config.ContainerRegistrySingleSiteSettings
 
 	selfUrl              *url.URL
 	upstreamV1Url        *url.URL // might be nil
@@ -56,15 +57,20 @@ func NewContainerRegistrySingleHandler(info *handler.Info, helper *common.Reques
 			return nil, fmt.Errorf("invalid upstreamAuthRealmUrl %v: %v", settings.UpstreamAuthRealmUrl, err)
 		}
 	}
+	blobHelper, err := helper.WithProxyPool(settings.BlobProxyPool)
+	if err != nil {
+		return nil, err
+	}
 	authMgr, err := auth.NewUserManager(info.Id, settings.Auth)
 	if err != nil {
 		return nil, fmt.Errorf("failed to build auth user list: %v", err)
 	}
 
 	h := &singleProxyHandler{
-		info:     info,
-		helper:   helper,
-		settings: settings,
+		info:       info,
+		helper:     helper,
+		blobHelper: blobHelper,
+		settings:   settings,
 
 		selfUrl:              selfUrl,
 		upstreamV1Url:        upstreamV1Url,
@@ -160,7 +166,13 @@ func (h *singleProxyHandler) ServeHttp(ctx *context.RequestContext, w http.Respo
 		upstreamUrl.RawQuery = query.Encode()
 	}
 
-	h.helper.RunReverseProxy(ctx, w, r, &upstreamUrl, opts...)
+	helper := h.helper
+	if routePrefix == routePrefixV2 && h.blobHelper != h.helper {
+		if _, operation, _ := parseV2Path(reqPath); operation == "blobs" {
+			helper = h.blobHelper
+		}
+	}
+	helper.RunReverseProxy(ctx, w, r, &upstreamUrl, opts...)
 }
 
 func (h *singleProxyHandler) checkAllowPush(w http.ResponseWriter, r *http.Request, routePrefix routePrefix) bool {

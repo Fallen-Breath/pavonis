@@ -67,6 +67,7 @@ type ContainerRegistrySingleSiteSettings struct {
 	UpstreamV1Url        *string           `yaml:"upstream_v1_url"`         // no trailing '/', might be nil
 	UpstreamV2Url        *string           `yaml:"upstream_v2_url"`         // no trailing '/'
 	UpstreamAuthRealmUrl *string           `yaml:"upstream_auth_realm_url"` // no trailing '/', might be nil
+	BlobProxyPool        *string           `yaml:"blob_proxy_pool"`
 	Auth                 *ClientAuthConfig `yaml:"auth"`
 	AllowPush            *bool             `yaml:"allow_push"`
 	AllowList            *bool             `yaml:"allow_list"`
@@ -75,6 +76,7 @@ type ContainerRegistrySingleSiteSettings struct {
 }
 
 type ContainerRegistryAnySiteSettings struct {
+	BlobProxyPool  *string           `yaml:"blob_proxy_pool"`
 	Auth           *ClientAuthConfig `yaml:"auth"`
 	AllowList      *bool             `yaml:"allow_list"`
 	ReposWhitelist []string          `yaml:"repos_whitelist"`

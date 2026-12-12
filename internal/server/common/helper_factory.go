@@ -131,6 +131,7 @@ func (f *RequestHelperFactory) NewRequestHelper(site *config.SiteConfig) (*Reque
 		requestHelperCommon: f.requestHelperCommon,
 		siteId:              site.Id,
 		proxyPool:           pool,
+		lookupProxyPool:     f.proxyPools.Lookup,
 		ipPoolStrategy:      ipPoolStrategy,
 	}, nil
 }

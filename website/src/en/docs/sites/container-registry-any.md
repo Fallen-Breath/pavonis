@@ -40,6 +40,7 @@ containerd transparent mirrors (mirror entries in `hosts.toml`) cannot use this 
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
+| `blob_proxy_pool` | `string` | same as [`request_proxy_pool`](../config/sites) | The [request proxy pool](../config/request#requestproxypoolconfig) used for blob requests. Set `direct` for direct connections |
 | `allow_list` | `bool` | `false` | Whether to allow the `tags/list` and `referrers` endpoints |
 | `repos_whitelist` | `[]string` | `[]` | Repository allowlist (includes registry hostname) |
 | `repos_blacklist` | `[]string` | `[]` | Repository denylist (includes registry hostname) |
