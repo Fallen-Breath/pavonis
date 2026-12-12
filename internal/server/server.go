@@ -119,7 +119,11 @@ func NewPavonisServer(cfg *config.Config) (*PavonisServer, error) {
 	server.shutdownFunctions = append(server.shutdownFunctions, limitManager.Shutdown)
 
 	for sideIdx, siteCfg := range cfg.Sites {
-		helper := helperFactory.NewRequestHelper(siteCfg.Id, siteCfg.IpPoolStrategy)
+		helper, err := helperFactory.NewRequestHelper(siteCfg)
+		if err != nil {
+			server.Shutdown()
+			return nil, fmt.Errorf("init request helper for site %d failed: %w", sideIdx, err)
+		}
 
 		hdl, err := createSiteHandler(cfg, siteCfg, helper, limitManager)
 		if err != nil {

@@ -23,6 +23,7 @@ import (
 type RequestHelper struct {
 	requestHelperCommon
 	siteId              string
+	proxyPool           *requestproxy.Pool
 	ipPoolStrategy      config.IpPoolStrategy
 	checkDirectDialAddr func(netip.AddrPort) error
 	transportOverride   http.RoundTripper
@@ -60,7 +61,7 @@ func (h *RequestHelper) getTransportForClientIp(ctx *context.RequestContext) (ht
 	log.Debugf("%sTransport IP for client %s is %s", ctx.LogPrefix, clientIp, localAddr)
 
 	var proxyProtocolAddrs *requestproxy.ProxyProtocolAddrs
-	if h.transportCache.NeedsProxyProtocolAddrs() {
+	if h.proxyPool.NeedsProxyProtocolAddrs() {
 		clientAddr, err := netip.ParseAddr(ctx.ClientAddr)
 		if err != nil {
 			return nil, nil, fmt.Errorf("invalid client IP for PROXY protocol: %w", err)
@@ -76,13 +77,13 @@ func (h *RequestHelper) getTransportForClientIp(ctx *context.RequestContext) (ht
 		transport, transportReleaser = h.transportOverride, func() {}
 	} else {
 		opts := requestproxy.TransportOptions{
-			PoolKey:             h.siteId,
+			IsolationKey:        h.siteId,
 			ProxySelectionKey:   utils.GetBucketForIpString(clientIp),
 			LocalAddress:        localAddr,
 			ProxyProtocolAddrs:  proxyProtocolAddrs,
 			CheckDirectDialAddr: h.checkDirectDialAddr,
 		}
-		transport, transportReleaser = h.transportCache.GetTransport(opts)
+		transport, transportReleaser = h.transportCache.GetTransport(h.proxyPool, opts)
 	}
 	if ctx.TrafficLimiter != nil {
 		transport = NewTrafficRateLimitedTransport(transport, ctx.TrafficLimiter)

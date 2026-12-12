@@ -76,7 +76,11 @@ func (cfg *Config) Dump() {
 		siteCfg.Settings.(siteSettingsDumper).dump(table)
 		table.add("quota group", siteCfg.QuotaGroup)
 		table.addLines("static", siteCfg.dumpStaticFiles()...)
-		table.add("network", includeStringIf(siteCfg.SelfUrl != "", "self url "+siteCfg.SelfUrl), prefixOptionalString("ip pool", siteCfg.IpPoolStrategy))
+		table.add("network",
+			includeStringIf(siteCfg.SelfUrl != "", "self url "+siteCfg.SelfUrl),
+			prefixOptionalString("ip pool", siteCfg.IpPoolStrategy),
+			prefixOptionalString("proxy pool", siteCfg.RequestProxyPool),
+		)
 		table.log()
 	}
 }
@@ -99,10 +103,6 @@ func (cfg *Config) dumpGlobal() {
 
 	proxyCfg := cfg.Request.Proxy
 	if len(proxyCfg.Servers) > 0 {
-		hasNonDefaultWeight := slices.ContainsFunc(proxyCfg.Servers, func(server *RequestProxyServerConfig) bool {
-			return *server.Weight != defaultRequestProxyWeight
-		})
-
 		var lines []string
 		for idx, server := range proxyCfg.Servers {
 			addr := server.Url
@@ -113,12 +113,24 @@ func (cfg *Config) dumpGlobal() {
 			if server.ProxyProtocol != ProxyProtocolNone {
 				line += fmt.Sprintf(" (proxy protocol %s)", server.ProxyProtocol)
 			}
-			if hasNonDefaultWeight {
-				line += fmt.Sprintf(" (weight %d)", *server.Weight)
-			}
 			lines = append(lines, line)
 		}
-		lines = append(lines, fmt.Sprintf("strategy %s, direct fallback %s, connect timeout %s", *proxyCfg.Strategy, formatOnOff(proxyCfg.DirectFallback), *proxyCfg.ConnectTimeout))
+		lines = append(lines, fmt.Sprintf("default pool %s, connect timeout %s", *proxyCfg.DefaultPool, *proxyCfg.ConnectTimeout))
+		for _, pool := range proxyCfg.Pools {
+			hasNonDefaultWeight := slices.ContainsFunc(pool.Servers, func(member RequestProxyPoolMemberConfig) bool {
+				return member.Weight != nil && *member.Weight != defaultRequestProxyWeight
+			})
+			var members []string
+			for _, member := range pool.Servers {
+				name := member.Ref
+				if hasNonDefaultWeight {
+					name += fmt.Sprintf(" (weight %d)", *member.Weight)
+				}
+				members = append(members, name)
+			}
+			lines = append(lines, fmt.Sprintf("pool %s: %s (strategy %s, direct fallback %s)", pool.Id,
+				strings.Join(members, ", "), *pool.Strategy, formatOnOff(pool.DirectFallback)))
+		}
 		table.addLines("proxy", lines...)
 	}
 	if ipPoolCfg := cfg.Request.IpPool; ipPoolCfg.Enabled {

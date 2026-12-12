@@ -18,6 +18,7 @@ type requestHelperCommon struct {
 
 type RequestHelperFactory struct {
 	requestHelperCommon
+	proxyPools *requestproxy.Pools
 }
 
 func NewRequestHelperFactory(cfg *config.Config) (*RequestHelperFactory, error) {
@@ -40,18 +41,23 @@ func NewRequestHelperFactory(cfg *config.Config) (*RequestHelperFactory, error) 
 		return nil, err
 	}
 
+	pools, err := requestproxy.NewPools(proxyOpts)
+	if err != nil {
+		return nil, err
+	}
+
 	return &RequestHelperFactory{
+		proxyPools: pools,
 		requestHelperCommon: requestHelperCommon{
 			cfg:            cfg,
 			ipPool:         ipPool,
-			transportCache: requestproxy.NewHttpTransportCache(1024, 60*time.Second, proxyOpts),
+			transportCache: requestproxy.NewHttpTransportCache(1024, 60*time.Second),
 		},
 	}, nil
 }
 
 func newRequestProxyOptions(proxyCfg *config.RequestProxyConfig) (requestproxy.Options, error) {
 	opts := requestproxy.Options{
-		DirectFallback: proxyCfg.DirectFallback,
 		ConnectTimeout: *proxyCfg.ConnectTimeout,
 		Block: requestproxy.BlockOptions{
 			FailureThreshold: int(*proxyCfg.Block.FailureThreshold),
@@ -75,42 +81,62 @@ func newRequestProxyOptions(proxyCfg *config.RequestProxyConfig) (requestproxy.O
 			Id:                   server.Id,
 			Url:                  proxyUrl,
 			ProxyProtocolVersion: version,
-			Weight:               *server.Weight,
 		})
 	}
-	switch *proxyCfg.Strategy {
-	case config.RequestProxyStrategyByOrder:
-		opts.Strategy = requestproxy.StrategyByOrder
-	case config.RequestProxyStrategyRandom:
-		opts.Strategy = requestproxy.StrategyRandom
-	case config.RequestProxyStrategyIpHash:
-		opts.Strategy = requestproxy.StrategyIpHash
-	default:
-		return opts, fmt.Errorf("unknown request proxy strategy %q", *proxyCfg.Strategy)
+	for _, spec := range proxyCfg.Pools {
+		pool := requestproxy.PoolOptions{Id: spec.Id, DirectFallback: spec.DirectFallback}
+		switch *spec.Strategy {
+		case config.RequestProxyStrategyByOrder:
+			pool.Strategy = requestproxy.StrategyByOrder
+		case config.RequestProxyStrategyRandom:
+			pool.Strategy = requestproxy.StrategyRandom
+		case config.RequestProxyStrategyIpHash:
+			pool.Strategy = requestproxy.StrategyIpHash
+		default:
+			return opts, fmt.Errorf("unknown strategy %q for proxy pool %q", *spec.Strategy, spec.Id)
+		}
+		for _, member := range spec.Servers {
+			m := requestproxy.PoolMemberOptions{Server: member.Ref}
+			if member.Weight != nil {
+				m.Weight = *member.Weight
+			}
+			pool.Members = append(pool.Members, m)
+		}
+		opts.Pools = append(opts.Pools, pool)
 	}
 	return opts, nil
 }
 
-func (f *RequestHelperFactory) NewRequestHelper(siteId string, siteIpPoolStrategy *config.IpPoolStrategy) *RequestHelper {
+func (f *RequestHelperFactory) NewRequestHelper(site *config.SiteConfig) (*RequestHelper, error) {
 	ipPoolCfg := f.cfg.Request.IpPool
 
 	ipPoolStrategy := config.IpPoolStrategyNone
 	if ipPoolCfg.Enabled {
 		ipPoolStrategy = *ipPoolCfg.DefaultStrategy
-		if siteIpPoolStrategy != nil {
-			ipPoolStrategy = *siteIpPoolStrategy
+		if site.IpPoolStrategy != nil {
+			ipPoolStrategy = *site.IpPoolStrategy
 		}
+	}
+
+	poolId := f.cfg.Request.Proxy.DefaultPool
+	if site.RequestProxyPool != nil {
+		poolId = site.RequestProxyPool
+	}
+	pool, err := f.proxyPools.Lookup(*poolId)
+	if err != nil {
+		return nil, err
 	}
 
 	return &RequestHelper{
 		requestHelperCommon: f.requestHelperCommon,
-		siteId:              siteId,
+		siteId:              site.Id,
+		proxyPool:           pool,
 		ipPoolStrategy:      ipPoolStrategy,
-	}
+	}, nil
 }
 
 func (f *RequestHelperFactory) ReadRequestProxyBlockStates() map[string]bool {
-	return f.transportCache.ReadRequestProxyBlockStates()
+	return f.proxyPools.ReadRequestProxyBlockStates()
 }
 
 func (f *RequestHelperFactory) Shutdown() {

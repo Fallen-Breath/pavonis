@@ -26,12 +26,14 @@ type onlyReader struct{ io.Reader }
 func newTestRequestHelper(t *testing.T) *RequestHelper {
 	t.Helper()
 	mode := config.SiteModeSpeedTest
-	cfg := &config.Config{Sites: []*config.SiteConfig{{Mode: &mode, Host: config.SiteHosts{"*"}}}}
+	cfg := &config.Config{Sites: []*config.SiteConfig{{Id: "test", Mode: &mode, Host: config.SiteHosts{"*"}}}}
 	require.NoError(t, cfg.Init())
 	factory, err := NewRequestHelperFactory(cfg)
 	require.NoError(t, err)
 	t.Cleanup(factory.Shutdown)
-	return factory.NewRequestHelper("test", nil)
+	helper, err := factory.NewRequestHelper(cfg.Sites[0])
+	require.NoError(t, err)
+	return helper
 }
 
 func requireParsedURL(t *testing.T, raw string) *url.URL {

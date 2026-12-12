@@ -23,14 +23,16 @@ For the default deletion list and how to customise it, see [RequestConfig](../co
 
 ## Request Proxy
 
-Upstream requests can go through one or more request proxies, supporting `http`, `https`, `socks5` and `socks5h`. Multiple proxies can be used in order, picked at random by weight, or assigned so that each client keeps using one of them. When a proxy is unreachable, Pavonis switches to another one, and can fall back to a direct connection when all proxies are unavailable. This suits deployments in network-restricted environments.
+Upstream requests can go through one or more proxy servers, supporting `http`, `https`, `socks5` and `socks5h`, which suits deployments in network-restricted environments. Proxy servers can be organised into pools, where proxies can be used in order, picked at random by weight, or pinned per client. Connections are direct by default, with a global default pool that can be overridden per site.
+
+When a proxy is unreachable, Pavonis switches to another proxy in the same pool. After repeated connection failures, it is temporarily blocked across every pool that references it. A pool can also fall back to a direct connection when all of its proxies are unavailable.
 
 ```text
-servers:  proxy1 ── blocked, skipped
-          proxy2 ── unreachable, try another
-          proxy3 ── ✓ reach upstream via proxy3
+pool:  proxy1 ── blocked, skipped
+       proxy2 ── unreachable, try another
+       proxy3 ── ✓ reach upstream via proxy3
 
 all unavailable ──► direct_fallback enabled ? connect directly : return error
 ```
 
-For configuration, see [RequestConfig](../config/request#requestproxyconfig-request-proxy).
+For configuration, see [`RequestProxyConfig`](../config/request#requestproxyconfig-request-proxy) and site [`request_proxy_pool`](../config/sites).

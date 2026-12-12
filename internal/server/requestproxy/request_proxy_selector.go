@@ -8,49 +8,18 @@ import (
 	"time"
 )
 
-type proxySelector struct {
-	strategy Strategy
-	proxies  []*proxyCandidate
-	direct   *proxyCandidate // nil if direct connections are not allowed
-}
-
-func newProxySelector(opts Options) *proxySelector {
-	s := &proxySelector{strategy: opts.Strategy}
-	for _, proxy := range opts.Servers {
-		name := proxy.Url.Redacted()
-		s.proxies = append(s.proxies, &proxyCandidate{
-			index:                len(s.proxies),
-			name:                 name,
-			id:                   proxy.Id,
-			weight:               proxy.Weight,
-			proxyUrl:             proxy.Url,
-			proxyProtocolVersion: proxy.ProxyProtocolVersion,
-			dialTimeout:          opts.ConnectTimeout,
-			blockState:           newProxyBlockState(name, opts.Block),
-		})
-	}
-	if len(s.proxies) == 0 || opts.DirectFallback {
-		s.direct = &proxyCandidate{
-			index:       len(s.proxies),
-			name:        "<direct>",
-			dialTimeout: 10 * time.Second,
-		}
-	}
-	return s
-}
-
 // begin starts choosing candidates for one outgoing request.
 // With the ip_hash strategy, the same clientKey always gets the same proxy order
-func (s *proxySelector) begin(clientKey string) *proxySelection {
-	return &proxySelection{
-		selector:  s,
-		clientKey: clientKey,
-		tried:     make([]bool, len(s.proxies)),
+func (p *Pool) begin(clientKey string) *proxySelection {
+	sel := &proxySelection{pool: p, clientKey: clientKey}
+	if p.strategy != StrategyByOrder {
+		sel.tried = make([]bool, len(p.members))
 	}
+	return sel
 }
 
 type proxySelection struct {
-	selector   *proxySelector
+	pool       *Pool
 	clientKey  string
 	started    bool
 	exhausted  bool
@@ -62,7 +31,7 @@ type proxySelection struct {
 // next returns the candidate to try next, or nil if there's none left.
 // Each candidate is returned at most once, blocked proxies are skipped, and the direct candidate always comes last
 func (sel *proxySelection) next(now time.Time) *proxyCandidate {
-	s := sel.selector
+	pool := sel.pool
 	first := !sel.started
 	sel.started = true
 	if sel.exhausted {
@@ -73,84 +42,89 @@ func (sel *proxySelection) next(now time.Time) *proxyCandidate {
 	}
 
 	sel.exhausted = true
-	if s.direct != nil {
-		return s.direct
+	if pool.direct != nil {
+		return pool.direct
 	}
 	if first {
 		// all proxies are blocked, and there's no direct fallback. Still make one attempt instead of failing right away
-		return sel.pick(s.proxies)
+		indices := make([]int, len(pool.members))
+		for i := range indices {
+			indices[i] = i
+		}
+		return pool.members[sel.pick(indices)].server
 	}
 	return nil
 }
 
 func (sel *proxySelection) selectNextProxy(now time.Time) *proxyCandidate {
-	s := sel.selector
-	if s.strategy == StrategyByOrder {
+	pool := sel.pool
+	if pool.strategy == StrategyByOrder {
 		// never go back, even if a skipped proxy has been unblocked meanwhile
-		for _, proxy := range s.proxies[sel.cursor:] {
-			if !proxy.isBlocked(now) {
-				sel.cursor = proxy.index + 1
-				return proxy
+		for sel.cursor < len(pool.members) {
+			server := pool.members[sel.cursor].server
+			sel.cursor++
+			if !server.isBlocked(now) {
+				return server
 			}
 		}
-		sel.cursor = len(s.proxies)
 		return nil
 	}
 
-	var available []*proxyCandidate
-	for _, proxy := range s.proxies {
-		if !sel.tried[proxy.index] && !proxy.isBlocked(now) {
-			available = append(available, proxy)
+	var available []int
+	for i, member := range pool.members {
+		if !sel.tried[i] && !member.server.isBlocked(now) {
+			available = append(available, i)
 		}
 	}
 	if len(available) == 0 {
 		return nil
 	}
-	proxy := sel.pick(available)
-	sel.tried[proxy.index] = true
-	return proxy
+	index := sel.pick(available)
+	sel.tried[index] = true
+	return pool.members[index].server
 }
 
-func (sel *proxySelection) pick(proxies []*proxyCandidate) *proxyCandidate {
-	switch sel.selector.strategy {
+func (sel *proxySelection) pick(indices []int) int {
+	members := sel.pool.members
+	switch sel.pool.strategy {
 	case StrategyRandom:
 		var total int64
-		for _, proxy := range proxies {
-			total += proxy.weight
+		for _, i := range indices {
+			total += members[i].weight
 		}
 		r := rand.Int64N(total)
-		for _, proxy := range proxies {
-			if r < proxy.weight {
-				return proxy
+		for _, i := range indices {
+			if r < members[i].weight {
+				return i
 			}
-			r -= proxy.weight
+			r -= members[i].weight
 		}
 		panic("unreachable")
 	case StrategyIpHash:
 		if sel.hashScores == nil {
-			sel.hashScores = make([]float64, len(sel.selector.proxies))
-			for _, proxy := range sel.selector.proxies {
-				sel.hashScores[proxy.index] = calculateWeightedRendezvousScore(sel.clientKey, proxy)
+			sel.hashScores = make([]float64, len(members))
+			for i, member := range members {
+				sel.hashScores[i] = calculateWeightedRendezvousScore(sel.clientKey, member)
 			}
 		}
-		best := proxies[0]
-		for _, proxy := range proxies[1:] {
-			if sel.hashScores[proxy.index] > sel.hashScores[best.index] {
-				best = proxy
+		best := indices[0]
+		for _, i := range indices[1:] {
+			if sel.hashScores[i] > sel.hashScores[best] {
+				best = i
 			}
 		}
 		return best
 	default:
-		return proxies[0]
+		return indices[0]
 	}
 }
 
 // calculateWeightedRendezvousScore uses the logarithmic method of weighted rendezvous hashing.
-// A proxy's score depends only on the key and the proxy itself, so removing a proxy keeps the order of the others.
+// A proxy's score depends only on the key, server ID and member weight, so removing a proxy keeps the order of the others.
 // See https://datatracker.ietf.org/doc/html/draft-ietf-bess-weighted-hrw-02
-func calculateWeightedRendezvousScore(key string, proxy *proxyCandidate) float64 {
-	hash := sha256.Sum256([]byte("pavonis:" + key + "|" + proxy.id))
+func calculateWeightedRendezvousScore(key string, member poolMember) float64 {
+	hash := sha256.Sum256([]byte("pavonis:" + key + "|" + member.server.id))
 	// uniform in (0, 1), excluding both ends
 	u := (float64(binary.BigEndian.Uint64(hash[:8])>>11) + 0.5) / (1 << 53)
-	return -float64(proxy.weight) / math.Log(u)
+	return -float64(member.weight) / math.Log(u)
 }

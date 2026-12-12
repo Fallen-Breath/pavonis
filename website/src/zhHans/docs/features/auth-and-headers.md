@@ -23,14 +23,16 @@ Pavonis 向上游转发请求前，默认删除 `Via`、`X-Forwarded-For` 等反
 
 ## 请求代理
 
-上游请求可以经过一个或多个请求代理，支持 `http`、`https`、`socks5`、`socks5h`。多个代理可以按顺序使用，也可以按权重随机分配，或让每个客户端固定使用其中一个。某个代理连不上时自动换用其他代理，也可以在所有代理都不可用时回退到直连。适合在网络访问受限的环境中部署。
+上游请求可以经过一个或多个代理服务器，支持 `http`、`https`、`socks5`、`socks5h`，适合在网络访问受限的环境中部署。代理服务器可按需组织成多个代理池，池内代理可以按顺序使用、按权重随机分配，或让每个客户端固定使用其中一个。全局默认直连，可设置默认代理池并按站点单独覆盖。
+
+某个代理连不上时自动换用池内其他代理，连续失败后会暂时屏蔽并在各池间共享该状态，也可以在池内所有代理都不可用时回退到直连。
 
 ```text
-servers:  proxy1 ── 屏蔽中，跳过
-          proxy2 ── 连不上，换一个
-          proxy3 ── ✓ 经由 proxy3 访问上游
+pool:  proxy1 ── 屏蔽中，跳过
+       proxy2 ── 连不上，换一个
+       proxy3 ── ✓ 经由 proxy3 访问上游
 
 全部不可用 ──► 启用 direct_fallback ？ 直连上游 : 返回错误
 ```
 
-配置方式见 [RequestConfig](../config/request#requestproxyconfig-请求代理)。
+配置方式见 [`RequestProxyConfig`](../config/request#requestproxyconfig-请求代理) 与站点的 [`request_proxy_pool`](../config/sites)。

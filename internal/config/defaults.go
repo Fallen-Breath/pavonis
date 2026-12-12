@@ -14,22 +14,21 @@ import (
 const defaultRequestProxyWeight int64 = 1000
 const maxRequestProxyWeight int64 = 1e12
 
-func fillDefaultIds[T any](entries []T, prefix string, idField func(T) *string) {
+func fillDefaultSiteIds(sites []*SiteConfig) {
 	used := make(map[string]bool)
-	for _, entry := range entries {
-		used[*idField(entry)] = true
+	for _, site := range sites {
+		used[site.Id] = true
 	}
-	for idx, entry := range entries {
-		id := idField(entry)
-		if *id != "" {
+	for idx, site := range sites {
+		if site.Id != "" {
 			continue
 		}
-		base := prefix + strconv.Itoa(idx)
+		base := "site" + strconv.Itoa(idx)
 		candidate := base
 		for suffix := 2; used[candidate]; suffix++ {
 			candidate = base + "_" + strconv.Itoa(suffix)
 		}
-		*id = candidate
+		site.Id = candidate
 		used[candidate] = true
 	}
 }
@@ -66,17 +65,27 @@ func (cfg *Config) applyDefaultsAndNormalize() error {
 	if cfg.Request.Proxy == nil {
 		cfg.Request.Proxy = &RequestProxyConfig{}
 	}
-	if cfg.Request.Proxy.Strategy == nil {
-		cfg.Request.Proxy.Strategy = utils.ToPtr(RequestProxyStrategyByOrder)
+	if cfg.Request.Proxy.DefaultPool == nil {
+		cfg.Request.Proxy.DefaultPool = utils.ToPtr(DirectProxyPool)
 	}
 	cfg.Request.Proxy.Servers = cleanNil(cfg.Request.Proxy.Servers)
-	fillDefaultIds(cfg.Request.Proxy.Servers, "proxy", func(s *RequestProxyServerConfig) *string { return &s.Id })
 	for _, server := range cfg.Request.Proxy.Servers {
 		if server.ProxyProtocol == "" {
 			server.ProxyProtocol = ProxyProtocolNone
 		}
-		if server.Weight == nil {
-			server.Weight = utils.ToPtr(defaultRequestProxyWeight)
+	}
+	for i := range cfg.Request.Proxy.Pools {
+		pool := &cfg.Request.Proxy.Pools[i]
+		if pool.Strategy == nil {
+			pool.Strategy = utils.ToPtr(RequestProxyStrategyByOrder)
+		}
+		if *pool.Strategy == RequestProxyStrategyByOrder {
+			continue
+		}
+		for j := range pool.Servers {
+			if pool.Servers[j].Weight == nil {
+				pool.Servers[j].Weight = utils.ToPtr(defaultRequestProxyWeight)
+			}
 		}
 	}
 	if cfg.Request.Proxy.ConnectTimeout == nil {
@@ -179,7 +188,7 @@ func (cfg *Config) applyDefaultsAndNormalize() error {
 	}
 
 	// Site
-	fillDefaultIds(cfg.Sites, "site", func(s *SiteConfig) *string { return &s.Id })
+	fillDefaultSiteIds(cfg.Sites)
 	for siteIdx, siteCfg := range cfg.Sites {
 		if siteCfg.Mode == nil {
 			return fmt.Errorf("[site%d] site mode is not provided", siteIdx)

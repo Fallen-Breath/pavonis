@@ -53,6 +53,6 @@ Limit bandwidth, request rate and concurrent requests, per client or for all cli
 
 ## Authentication, Headers and Request Proxy
 
-Container registry and `any_url` sites support client authentication, with hot-reloadable user files (no restart required to update the user list). Automatically strips reverse-proxy-related headers to prevent leaking proxy chain information to upstreams. Upstream requests can go through one or more request proxies, with automatic switching when one is unreachable.
+Container registry and `any_url` sites support client authentication, with hot-reloadable user files (no restart required to update the user list). Automatically strips reverse-proxy-related headers to prevent leaking proxy chain information to upstreams. Upstream requests can also be routed through proxy pools assigned per site, with automatic switching when a proxy is unreachable.
 
 → [Auth, Headers and Request Proxy Documentation](./auth-and-headers)

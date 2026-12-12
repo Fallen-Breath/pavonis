@@ -18,14 +18,19 @@ func rejectAllDials(netip.AddrPort) error {
 	return errDialRejected
 }
 
-func newTestTransportCache(t *testing.T, proxyOpts Options) *HttpTransportCache {
-	cache := NewHttpTransportCache(16, time.Minute, proxyOpts)
+func newTestTransportCache(t *testing.T, proxyOpts Options, poolId string) (*HttpTransportCache, *Pool) {
+	t.Helper()
+	pools, err := NewPools(proxyOpts)
+	require.NoError(t, err)
+	pool, err := pools.Lookup(poolId)
+	require.NoError(t, err)
+	cache := NewHttpTransportCache(16, time.Minute)
 	t.Cleanup(cache.Shutdown)
-	return cache
+	return cache, pool
 }
 
-func sendViaTransportCache(t *testing.T, cache *HttpTransportCache, opts TransportOptions, target string) error {
-	transport, release := cache.GetTransport(opts)
+func sendViaTransportCache(t *testing.T, cache *HttpTransportCache, pool *Pool, opts TransportOptions, target string) error {
+	transport, release := cache.GetTransport(pool, opts)
 	defer release()
 	req, err := http.NewRequest(http.MethodGet, target, nil)
 	require.NoError(t, err)
@@ -44,8 +49,8 @@ func TestTransportCacheCheckDirectDialAddrSeesResolvedAddr(t *testing.T) {
 	target.Host = "localhost:" + target.Port()
 
 	var dialed []netip.AddrPort
-	cache := newTestTransportCache(t, Options{})
-	err = sendViaTransportCache(t, cache, TransportOptions{CheckDirectDialAddr: func(addr netip.AddrPort) error {
+	cache, pool := newTestTransportCache(t, Options{}, "direct")
+	err = sendViaTransportCache(t, cache, pool, TransportOptions{CheckDirectDialAddr: func(addr netip.AddrPort) error {
 		dialed = append(dialed, addr)
 		return errDialRejected
 	}}, target.String())
@@ -57,13 +62,13 @@ func TestTransportCacheCheckDirectDialAddrSeesResolvedAddr(t *testing.T) {
 	}
 }
 
-func TestTransportCachePoolKeyIsolatesConnections(t *testing.T) {
+func TestTransportCacheIsolationKeyIsolatesConnections(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	defer server.Close()
 
-	cache := newTestTransportCache(t, Options{})
-	require.NoError(t, sendViaTransportCache(t, cache, TransportOptions{PoolKey: "a"}, server.URL))
-	require.ErrorIs(t, sendViaTransportCache(t, cache, TransportOptions{PoolKey: "b", CheckDirectDialAddr: rejectAllDials}, server.URL), errDialRejected)
+	cache, pool := newTestTransportCache(t, Options{}, "direct")
+	require.NoError(t, sendViaTransportCache(t, cache, pool, TransportOptions{IsolationKey: "a"}, server.URL))
+	require.ErrorIs(t, sendViaTransportCache(t, cache, pool, TransportOptions{IsolationKey: "b", CheckDirectDialAddr: rejectAllDials}, server.URL), errDialRejected)
 }
 
 func TestTransportCacheCheckDirectDialAddrSkipsRequestProxies(t *testing.T) {
@@ -72,10 +77,11 @@ func TestTransportCacheCheckDirectDialAddrSkipsRequestProxies(t *testing.T) {
 	proxyUrl, err := url.Parse(proxy.URL)
 	require.NoError(t, err)
 
-	cache := newTestTransportCache(t, Options{
-		Servers:        []ServerOptions{{Url: proxyUrl}},
+	cache, pool := newTestTransportCache(t, Options{
+		Servers:        []ServerOptions{{Id: "a", Url: proxyUrl}},
+		Pools:          []PoolOptions{{Id: "test", Members: []PoolMemberOptions{{Server: "a"}}}},
 		ConnectTimeout: time.Second,
 		Block:          BlockOptions{FailureThreshold: 1, Cooldown: time.Second, MaxCooldown: time.Second},
-	})
-	require.NoError(t, sendViaTransportCache(t, cache, TransportOptions{CheckDirectDialAddr: rejectAllDials}, "http://example.com/"))
+	}, "test")
+	require.NoError(t, sendViaTransportCache(t, cache, pool, TransportOptions{CheckDirectDialAddr: rejectAllDials}, "http://example.com/"))
 }

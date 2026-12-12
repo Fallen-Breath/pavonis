@@ -107,15 +107,16 @@ type StaticFileConfig struct {
 }
 
 type SiteConfig struct {
-	Id             string              `yaml:"id"`
-	Mode           *SiteMode           `yaml:"mode"`
-	Host           SiteHosts           `yaml:"host"`
-	SelfUrl        string              `yaml:"self_url"` // only scheme + host, not path (excluding path_prefix), not trailing '/'
-	PathPrefix     string              `yaml:"path_prefix"`
-	QuotaGroup     string              `yaml:"quota_group"`
-	IpPoolStrategy *IpPoolStrategy     `yaml:"ip_pool_strategy"`
-	StaticFiles    []*StaticFileConfig `yaml:"static_files"`
-	Settings       interface{}         `yaml:"settings"`
+	Id               string              `yaml:"id"`
+	Mode             *SiteMode           `yaml:"mode"`
+	Host             SiteHosts           `yaml:"host"`
+	SelfUrl          string              `yaml:"self_url"` // only scheme + host, not path (excluding path_prefix), not trailing '/'
+	PathPrefix       string              `yaml:"path_prefix"`
+	QuotaGroup       string              `yaml:"quota_group"`
+	IpPoolStrategy   *IpPoolStrategy     `yaml:"ip_pool_strategy"`
+	RequestProxyPool *string             `yaml:"request_proxy_pool"`
+	StaticFiles      []*StaticFileConfig `yaml:"static_files"`
+	Settings         interface{}         `yaml:"settings"`
 
 	file string // only set on an unresolved site reference
 }
@@ -154,7 +155,6 @@ type RequestProxyServerConfig struct {
 	Id            string        `yaml:"id"`
 	Url           string        `yaml:"url"`
 	ProxyProtocol ProxyProtocol `yaml:"proxy_protocol"`
-	Weight        *int64        `yaml:"weight"`
 }
 
 type RequestProxyBlockConfig struct {
@@ -163,10 +163,24 @@ type RequestProxyBlockConfig struct {
 	MaxCooldown      *time.Duration `yaml:"max_cooldown"`
 }
 
+const DirectProxyPool = "direct"
+
+type RequestProxyPoolMemberConfig struct {
+	Ref    string `yaml:"ref"`
+	Weight *int64 `yaml:"weight"`
+}
+
+type RequestProxyPoolConfig struct {
+	Id             string                         `yaml:"id"`
+	Strategy       *RequestProxyStrategy          `yaml:"strategy"`
+	DirectFallback bool                           `yaml:"direct_fallback"`
+	Servers        []RequestProxyPoolMemberConfig `yaml:"servers"`
+}
+
 type RequestProxyConfig struct {
-	Strategy       *RequestProxyStrategy       `yaml:"strategy"`
+	DefaultPool    *string                     `yaml:"default_pool"`
 	Servers        []*RequestProxyServerConfig `yaml:"servers"`
-	DirectFallback bool                        `yaml:"direct_fallback"`
+	Pools          []RequestProxyPoolConfig    `yaml:"pools"`
 	ConnectTimeout *time.Duration              `yaml:"connect_timeout"`
 	Block          *RequestProxyBlockConfig    `yaml:"block"`
 }

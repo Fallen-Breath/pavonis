@@ -20,7 +20,6 @@ type ServerOptions struct {
 	Id                   string
 	Url                  *url.URL
 	ProxyProtocolVersion byte // 0 means PROXY protocol is disabled
-	Weight               int64
 }
 
 type BlockOptions struct {
@@ -29,10 +28,21 @@ type BlockOptions struct {
 	MaxCooldown      time.Duration
 }
 
-type Options struct {
+type PoolMemberOptions struct {
+	Server string
+	Weight int64
+}
+
+type PoolOptions struct {
+	Id             string
 	Strategy       Strategy
-	Servers        []ServerOptions
 	DirectFallback bool
+	Members        []PoolMemberOptions
+}
+
+type Options struct {
+	Servers        []ServerOptions
+	Pools          []PoolOptions
 	ConnectTimeout time.Duration
 	Block          BlockOptions
 }
@@ -89,10 +99,8 @@ func (s *proxyBlockState) recordDialFailure(now time.Time, err error) {
 
 // proxyCandidate is a choice of how requests reach the destination: via a proxy, or directly (proxyUrl == nil)
 type proxyCandidate struct {
-	index                int
 	name                 string
 	id                   string
-	weight               int64
 	proxyUrl             *url.URL
 	proxyProtocolVersion byte
 	dialTimeout          time.Duration

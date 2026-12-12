@@ -15,7 +15,16 @@ import (
 
 func startTestPavonisWithProxyProtocol(t *testing.T, proxyUrl, proxyProtocolLine, destination string) *httptest.Server {
 	t.Helper()
-	return startTestPavonis(t, fmt.Sprintf("servers:\n  - url: %s\n    %s\n", proxyUrl, proxyProtocolLine), destination)
+	return startTestPavonis(t, fmt.Sprintf(`
+default_pool: main
+pools:
+  - id: main
+    servers: [{ref: p}]
+servers:
+  - id: p
+    url: %s
+    %s
+`, proxyUrl, proxyProtocolLine), destination)
 }
 
 func requireProxyHeaderSourceIP(t *testing.T, req testReceivedRequest, wantIP string) {

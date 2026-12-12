@@ -11,21 +11,27 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
-	"strconv"
 	"sync"
 	"syscall"
 	"time"
 )
 
 type HttpTransportCache struct {
-	maxSize       int
-	idleTTL       time.Duration
-	proxySelector *proxySelector
+	maxSize int
+	idleTTL time.Duration
 
 	cache        *sync.Map
 	mu           sync.Mutex
 	shutdown     bool
 	houseKeeping *time.Ticker
+}
+
+type transportKey struct {
+	isolationKey             string
+	proxyId                  string // empty for direct connections
+	localAddress             string
+	proxyProtocolSource      string
+	proxyProtocolDestination string
 }
 
 type transportEntry struct {
@@ -35,34 +41,15 @@ type transportEntry struct {
 	inUseCount   int
 }
 
-func NewHttpTransportCache(maxSize int, idleTTL time.Duration, proxyOpts Options) *HttpTransportCache {
+func NewHttpTransportCache(maxSize int, idleTTL time.Duration) *HttpTransportCache {
 	cache := &HttpTransportCache{
-		maxSize:       maxSize,
-		idleTTL:       idleTTL,
-		proxySelector: newProxySelector(proxyOpts),
-		cache:         &sync.Map{},
-		houseKeeping:  time.NewTicker(1 * time.Second),
+		maxSize:      maxSize,
+		idleTTL:      idleTTL,
+		cache:        &sync.Map{},
+		houseKeeping: time.NewTicker(1 * time.Second),
 	}
 	go cache.runTransportCleanupLoop()
 	return cache
-}
-
-func (c *HttpTransportCache) ReadRequestProxyBlockStates() map[string]bool {
-	now := time.Now()
-	states := make(map[string]bool, len(c.proxySelector.proxies))
-	for _, proxy := range c.proxySelector.proxies {
-		states[proxy.id] = proxy.isBlocked(now)
-	}
-	return states
-}
-
-func (c *HttpTransportCache) NeedsProxyProtocolAddrs() bool {
-	for _, candidate := range c.proxySelector.proxies {
-		if candidate.proxyProtocolVersion != 0 {
-			return true
-		}
-	}
-	return false
 }
 
 type ProxyProtocolAddrs struct {
@@ -87,18 +74,19 @@ func WithAttemptHook(ctx context.Context, hook func(id string)) context.Context 
 }
 
 type TransportOptions struct {
-	PoolKey            string // connections are never shared between different pool keys
+	IsolationKey       string // connections are never shared between different isolation keys
 	ProxySelectionKey  string // with the ip_hash request proxy strategy, requests with the same key prefer the same proxy
 	LocalAddress       net.IP
-	ProxyProtocolAddrs *ProxyProtocolAddrs // must not be nil if NeedsProxyProtocolAddrs returns true
+	ProxyProtocolAddrs *ProxyProtocolAddrs // must not be nil if pool.NeedsProxyProtocolAddrs() returns true
 
-	// CheckDirectDialAddr vetoes direct connections by the resolved address. It must not vary within a PoolKey
+	// CheckDirectDialAddr vetoes direct connections by the resolved address. It must not vary within an IsolationKey
 	CheckDirectDialAddr func(addr netip.AddrPort) error
 }
 
-func (c *HttpTransportCache) GetTransport(opts TransportOptions) (http.RoundTripper, TransportReleaser) {
+func (c *HttpTransportCache) GetTransport(pool *Pool, opts TransportOptions) (http.RoundTripper, TransportReleaser) {
 	transport := &proxyFailoverTransport{
 		cache: c,
+		pool:  pool,
 		opts:  opts,
 	}
 	return transport, transport.release
@@ -108,6 +96,7 @@ func (c *HttpTransportCache) GetTransport(opts TransportOptions) (http.RoundTrip
 // since http.Transport closes the request body when RoundTrip fails
 type proxyFailoverTransport struct {
 	cache *HttpTransportCache
+	pool  *Pool
 	opts  TransportOptions
 
 	mu        sync.Mutex
@@ -118,7 +107,7 @@ type proxyFailoverTransport struct {
 var _ http.RoundTripper = &proxyFailoverTransport{}
 
 func (t *proxyFailoverTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	selection := t.cache.proxySelector.begin(t.opts.ProxySelectionKey)
+	selection := t.pool.begin(t.opts.ProxySelectionKey)
 	candidate := selection.next(time.Now())
 	for {
 		transport, err := t.acquireTransport(candidate)
@@ -191,14 +180,14 @@ func (c *HttpTransportCache) acquireTransport(candidate *proxyCandidate, opts Tr
 		return nil, nil, fmt.Errorf("HttpTransportCache has been shutdown")
 	}
 
-	key := opts.PoolKey + "|" + strconv.Itoa(candidate.index) + "|"
-	if localAddress == nil {
-		key += "<nil>"
-	} else {
-		key += localAddress.String()
+	key := transportKey{
+		isolationKey: opts.IsolationKey,
+		proxyId:      candidate.id,
+		localAddress: localAddress.String(),
 	}
 	if proxyProtocolHeader != nil {
-		key += "|" + proxyProtocolHeader.SourceAddr.String() + "|" + proxyProtocolHeader.DestinationAddr.String()
+		key.proxyProtocolSource = proxyProtocolHeader.SourceAddr.String()
+		key.proxyProtocolDestination = proxyProtocolHeader.DestinationAddr.String()
 	}
 	entry, ok := c.cache.Load(key)
 	if !ok {
@@ -312,17 +301,17 @@ func (c *HttpTransportCache) runTransportCleanupLoop() {
 		}
 
 		now := time.Now()
-		var toRemove []string
+		var toRemove []transportKey
 		c.cache.Range(func(key, value interface{}) bool {
 			entry := value.(*transportEntry)
 			if entry.inUseCount == 0 && now.Sub(entry.lastUsed) > c.idleTTL {
-				toRemove = append(toRemove, key.(string))
+				toRemove = append(toRemove, key.(transportKey))
 			}
 			return true
 		})
 		for _, key := range toRemove {
 			c.cache.Delete(key)
-			log.Debugf("Removed idle transport for local address %q", key)
+			log.Debugf("Removed idle transport for isolation key %q, proxy ID %q, local address %q", key.isolationKey, key.proxyId, key.localAddress)
 		}
 	}
 

@@ -51,13 +51,21 @@ func TestResolveRequestTimeout(t *testing.T) {
 
 func TestInitAppliesRequestProxyDefaults(t *testing.T) {
 	mode := SiteModeSpeedTest
+	random := RequestProxyStrategyRandom
 	cfg := &Config{
-		Sites:   []*SiteConfig{{Mode: &mode, Host: SiteHosts{"*"}}},
-		Request: &RequestConfig{Proxy: &RequestProxyConfig{Servers: []*RequestProxyServerConfig{{Url: "http://10.0.0.1:7890"}}}},
+		Sites: []*SiteConfig{{Mode: &mode, Host: SiteHosts{"*"}}},
+		Request: &RequestConfig{Proxy: &RequestProxyConfig{
+			Servers: []*RequestProxyServerConfig{{Id: "a", Url: "http://10.0.0.1:7890"}},
+			Pools: []RequestProxyPoolConfig{
+				{Id: "main", Servers: []RequestProxyPoolMemberConfig{{Ref: "a"}}},
+				{Id: "weighted", Strategy: &random, Servers: []RequestProxyPoolMemberConfig{{Ref: "a"}}},
+			},
+		}},
 	}
 	require.NoError(t, cfg.Init())
-	require.Equal(t, RequestProxyStrategyByOrder, *cfg.Request.Proxy.Strategy)
-	require.Equal(t, int64(1000), *cfg.Request.Proxy.Servers[0].Weight)
+	require.Equal(t, DirectProxyPool, *cfg.Request.Proxy.DefaultPool)
+	require.Equal(t, RequestProxyStrategyByOrder, *cfg.Request.Proxy.Pools[0].Strategy)
+	require.Equal(t, int64(1000), *cfg.Request.Proxy.Pools[1].Servers[0].Weight)
 }
 
 func TestConfigCountLimits(t *testing.T) {
@@ -75,38 +83,53 @@ func TestRequestProxyConfig(t *testing.T) {
 	initYaml := func(proxyYaml string) error {
 		var cfg Config
 		proxyYaml = "    " + strings.ReplaceAll(strings.TrimSpace(proxyYaml), "\n", "\n    ")
-		if err := yaml.Unmarshal([]byte("sites:\n  - host: '*'\n    mode: speed_test\nrequest:\n  proxy:\n"+proxyYaml+"\n"), &cfg); err != nil {
+		if err := unmarshalStrict([]byte("sites:\n  - host: '*'\n    mode: speed_test\nrequest:\n  proxy:\n"+proxyYaml+"\n"), &cfg, "test config"); err != nil {
 			return err
 		}
 		return cfg.Init()
 	}
 
+	const mainPool = "pools: [{id: main, servers: [{ref: a}]}]\n"
+	const serverA = "servers: [{id: a, url: 'http://10.0.0.1:7890'}]\n"
+	const singleProxy = mainPool + `servers:
+  - id: a
+    url: `
 	for _, tc := range []struct {
 		name      string
 		proxyYaml string
 	}{
 		{"full", `
+default_pool: main
 servers:
-  - url: http://10.0.0.1:7890
+  - id: a
+    url: http://10.0.0.1:7890
     proxy_protocol: v2
-  - url: socks5://10.0.0.2:1080
+  - id: b
+    url: socks5://10.0.0.2:1080
     proxy_protocol: v1
-  - url: socks5h://10.0.0.3:1080
+  - id: c
+    url: socks5h://10.0.0.3:1080
     proxy_protocol: none
-direct_fallback: true
+pools:
+  - id: main
+    direct_fallback: true
+    servers: [{ref: a}, {ref: b}, {ref: c}]
+  - id: weighted
+    strategy: random
+    servers: [{ref: a, weight: 2000}, {ref: b}]
 connect_timeout: 3s
 block:
   failure_threshold: 5
   cooldown: 30s
   max_cooldown: 10m
 `},
-		{"minimal", "servers:\n  - url: http://10.0.0.1:7890"},
-		{"partial block", "servers:\n  - url: http://10.0.0.1:7890\nblock:\n  cooldown: 1m"},
-		{"https", "servers:\n  - url: https://proxy.example:8443"},
-		{"upper case scheme", "servers:\n  - url: HTTP://10.0.0.1:7890"},
-		{"ipv6", "servers:\n  - url: socks5://[::1]:1080"},
-		{"userinfo", "servers:\n  - url: http://user:pass@10.0.0.1:7890"},
-		{"no port", "servers:\n  - url: http://proxy.example"},
+		{"minimal", singleProxy + "http://10.0.0.1:7890"},
+		{"partial block", singleProxy + "http://10.0.0.1:7890\nblock:\n  cooldown: 1m"},
+		{"https", singleProxy + "https://proxy.example:8443"},
+		{"upper case scheme", singleProxy + "HTTP://10.0.0.1:7890"},
+		{"ipv6", singleProxy + "socks5://[::1]:1080"},
+		{"userinfo", singleProxy + "http://user:pass@10.0.0.1:7890"},
+		{"no port", singleProxy + "http://proxy.example"},
 	} {
 		t.Run("accepts "+tc.name, func(t *testing.T) {
 			require.NoError(t, initYaml(tc.proxyYaml))
@@ -117,20 +140,31 @@ block:
 		name      string
 		proxyYaml string
 	}{
-		{"missing scheme", "servers:\n  - url: 10.0.0.1:7890"},
-		{"missing scheme with hostname", "servers:\n  - url: localhost:7890"},
-		{"empty scheme", "servers:\n  - url: //10.0.0.1:7890"},
-		{"unsupported scheme", "servers:\n  - url: socks4://10.0.0.1:1080"},
-		{"empty url", "servers:\n  - url: ''"},
-		{"empty host", "servers:\n  - url: http://:7890"},
-		{"invalid proxy protocol", "servers:\n  - url: http://10.0.0.1:7890\n    proxy_protocol: v3"},
-		{"zero weight", "servers:\n  - url: http://10.0.0.1:7890\n    weight: 0"},
-		{"direct fallback without servers", "direct_fallback: true"},
-		{"zero connect timeout", "servers:\n  - url: http://10.0.0.1:7890\nconnect_timeout: 0s"},
-		{"negative connect timeout", "servers:\n  - url: http://10.0.0.1:7890\nconnect_timeout: -1s"},
-		{"zero failure threshold", "servers:\n  - url: http://10.0.0.1:7890\nblock:\n  failure_threshold: 0"},
-		{"zero cooldown", "servers:\n  - url: http://10.0.0.1:7890\nblock:\n  cooldown: 0s"},
-		{"max cooldown less than cooldown", "servers:\n  - url: http://10.0.0.1:7890\nblock:\n  cooldown: 1m\n  max_cooldown: 30s"},
+		{"missing scheme", singleProxy + "10.0.0.1:7890"},
+		{"missing scheme with hostname", singleProxy + "localhost:7890"},
+		{"empty scheme", singleProxy + "//10.0.0.1:7890"},
+		{"unsupported scheme", singleProxy + "socks4://10.0.0.1:1080"},
+		{"empty url", singleProxy + "''"},
+		{"empty host", singleProxy + "http://:7890"},
+		{"invalid proxy protocol", singleProxy + "http://10.0.0.1:7890\n    proxy_protocol: v3"},
+		{"missing server id", mainPool + "servers: [{id: a, url: 'http://a'}, {url: 'http://b'}]"},
+		{"duplicate server id", mainPool + "servers: [{id: a, url: 'http://a'}, {id: a, url: 'http://b'}]"},
+		{"servers without pools", serverA},
+		{"missing pool id", serverA + "pools: [{servers: [{ref: a}]}]"},
+		{"reserved pool id", serverA + "pools: [{id: direct, servers: [{ref: a}]}]"},
+		{"duplicate pool id", serverA + "pools: [{id: main, servers: [{ref: a}]}, {id: main, servers: [{ref: a}]}]"},
+		{"empty pool", serverA + "pools: [{id: main, servers: []}]"},
+		{"missing server ref", serverA + "pools: [{id: main, servers: [{}]}]"},
+		{"unknown server ref", serverA + "pools: [{id: main, servers: [{ref: b}]}]"},
+		{"duplicate server ref", serverA + "pools: [{id: main, servers: [{ref: a}, {ref: a}]}]"},
+		{"weight with by_order", serverA + "pools: [{id: main, strategy: by_order, servers: [{ref: a, weight: 1}]}]"},
+		{"zero weight", serverA + "pools: [{id: main, strategy: random, servers: [{ref: a, weight: 0}]}]"},
+		{"unknown default pool", serverA + mainPool + "default_pool: missing"},
+		{"zero connect timeout", singleProxy + "http://10.0.0.1:7890\nconnect_timeout: 0s"},
+		{"negative connect timeout", singleProxy + "http://10.0.0.1:7890\nconnect_timeout: -1s"},
+		{"zero failure threshold", singleProxy + "http://10.0.0.1:7890\nblock:\n  failure_threshold: 0"},
+		{"zero cooldown", singleProxy + "http://10.0.0.1:7890\nblock:\n  cooldown: 0s"},
+		{"max cooldown less than cooldown", singleProxy + "http://10.0.0.1:7890\nblock:\n  cooldown: 1m\n  max_cooldown: 30s"},
 	} {
 		t.Run("rejects "+tc.name, func(t *testing.T) {
 			require.Error(t, initYaml(tc.proxyYaml))
@@ -139,13 +173,13 @@ block:
 
 	for _, url := range []string{"http://proxy.test?token=a", "http://proxy.test#fragment"} {
 		t.Run("rejects "+url, func(t *testing.T) {
-			require.ErrorContains(t, initYaml("servers:\n  - url: "+url), "request.proxy.servers[0].url")
+			require.ErrorContains(t, initYaml(singleProxy+url), "request.proxy.servers[0].url")
 		})
 	}
 
 	for _, url := range []string{"socks4://user:s3cret@10.0.0.1:1080", "http://user:s3cret@:7890", "http://user:s3cret@proxy.test/%zz"} {
 		t.Run("hides password "+url, func(t *testing.T) {
-			err := initYaml("servers:\n  - url: " + url)
+			err := initYaml(singleProxy + url)
 			require.ErrorContains(t, err, "request.proxy.servers[0].url")
 			require.NotContains(t, err.Error(), "s3cret")
 		})
@@ -271,6 +305,9 @@ func TestInitRejectsInvalidSiteValues(t *testing.T) {
 			Global: ResourceQuotaConfig{PerClient: ClientQuotaConfig{RequestPerSecond: ToPtr(0.0)}},
 		}}, "cannot <= 0"},
 		{"ip pool without subnet", &Config{Request: &RequestConfig{IpPool: &IpPoolConfig{Enabled: true}}}, "no subnets"},
+		{"unknown site proxy pool", &Config{Sites: []*SiteConfig{{
+			Mode: ToPtr(SiteModeSpeedTest), Host: SiteHosts{"*"}, RequestProxyPool: ToPtr("missing"),
+		}}}, "sites[0].request_proxy_pool"},
 		{"npm missing self URL", &Config{Sites: []*SiteConfig{{Mode: ToPtr(SiteModeNpm), Host: SiteHosts{"*"}}}}, "self_url"},
 		{"pypi half configured", func() *Config {
 			mode := SiteModePypi

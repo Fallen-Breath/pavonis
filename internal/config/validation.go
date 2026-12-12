@@ -100,7 +100,8 @@ func (cfg *Config) validateValues() error {
 	}
 
 	// Request
-	if err := cfg.Request.Proxy.validate(); err != nil {
+	poolIds, err := cfg.Request.Proxy.validate()
+	if err != nil {
 		return err
 	}
 	if cfg.Request.IpPool.Enabled && len(cfg.Request.IpPool.Subnets) == 0 {
@@ -113,6 +114,9 @@ func (cfg *Config) validateValues() error {
 	}
 	siteIdxById := make(map[string]int)
 	for siteIdx, siteCfg := range cfg.Sites {
+		if pool := siteCfg.RequestProxyPool; pool != nil && !poolIds[*pool] {
+			return fmt.Errorf("sites[%d].request_proxy_pool: unknown pool %q", siteIdx, *pool)
+		}
 		if siteCfg.QuotaGroup != "" && !groupIds[siteCfg.QuotaGroup] {
 			return fmt.Errorf("sites[%d].quota_group %+q is not defined in resource_limit.groups", siteIdx, siteCfg.QuotaGroup)
 		}
@@ -396,49 +400,97 @@ func validateUrlPort(urlObj *url.URL) error {
 	return nil
 }
 
-func (c *RequestProxyConfig) validate() error {
+func (c *RequestProxyConfig) validate() (map[string]bool, error) {
 	serverIdxById := make(map[string]int)
 	for idx, server := range c.Servers {
+		if server.Id == "" {
+			return nil, fmt.Errorf("request.proxy.servers[%d].id is required", idx)
+		}
 		if prevIdx, ok := serverIdxById[server.Id]; ok {
-			return fmt.Errorf("request.proxy.servers[%d].id %+q is already used by request.proxy.servers[%d]", idx, server.Id, prevIdx)
+			return nil, fmt.Errorf("request.proxy.servers[%d].id %+q is already used by request.proxy.servers[%d]", idx, server.Id, prevIdx)
 		}
 		serverIdxById[server.Id] = idx
 		urlObj, err := url.Parse(server.Url)
 		if err != nil {
-			return fmt.Errorf("request.proxy.servers[%d].url: invalid URL syntax", idx)
+			return nil, fmt.Errorf("request.proxy.servers[%d].url: invalid URL syntax", idx)
 		}
 		switch urlObj.Scheme {
 		case "http", "https", "socks5", "socks5h":
 		default:
-			return fmt.Errorf("request.proxy.servers[%d].url: scheme must be http, https, socks5 or socks5h, got %q", idx, urlObj.Scheme)
+			return nil, fmt.Errorf("request.proxy.servers[%d].url: scheme must be http, https, socks5 or socks5h, got %q", idx, urlObj.Scheme)
 		}
 		if urlObj.Hostname() == "" {
-			return fmt.Errorf("request.proxy.servers[%d].url: host is missing", idx)
+			return nil, fmt.Errorf("request.proxy.servers[%d].url: host is missing", idx)
 		}
 		if err := validateUrlPort(urlObj); err != nil {
-			return fmt.Errorf("request.proxy.servers[%d].url: %v", idx, err)
+			return nil, fmt.Errorf("request.proxy.servers[%d].url: %v", idx, err)
 		}
 		if strings.ContainsAny(server.Url, "?#") {
-			return fmt.Errorf("request.proxy.servers[%d].url: query or fragment is not allowed", idx)
-		}
-		if *server.Weight < 1 || *server.Weight > maxRequestProxyWeight {
-			return fmt.Errorf("Request.Proxy.Servers[%d].Weight should be between 1 and %d, value: %v", idx, maxRequestProxyWeight, *server.Weight)
+			return nil, fmt.Errorf("request.proxy.servers[%d].url: query or fragment is not allowed", idx)
 		}
 	}
-	if c.DirectFallback && len(c.Servers) == 0 {
-		return fmt.Errorf("Request.Proxy.DirectFallback is enabled but no proxy server is configured")
+	if len(c.Servers) > 0 && len(c.Pools) == 0 {
+		return nil, fmt.Errorf("request.proxy.pools is required when proxy servers are configured")
+	}
+	poolIds := map[string]bool{DirectProxyPool: true}
+	for i, pool := range c.Pools {
+		path := fmt.Sprintf("request.proxy.pools[%d]", i)
+		if pool.Id == "" {
+			return nil, fmt.Errorf("%s.id is required", path)
+		}
+		if pool.Id == DirectProxyPool {
+			return nil, fmt.Errorf("%s.id %q is reserved for direct connections", path, pool.Id)
+		}
+		if poolIds[pool.Id] {
+			return nil, fmt.Errorf("%s.id %q is duplicated", path, pool.Id)
+		}
+		poolIds[pool.Id] = true
+		if err := pool.validateServerRefs(path, serverIdxById); err != nil {
+			return nil, err
+		}
+	}
+	if !poolIds[*c.DefaultPool] {
+		return nil, fmt.Errorf("request.proxy.default_pool: unknown pool %q", *c.DefaultPool)
 	}
 	if *c.ConnectTimeout <= 0 {
-		return fmt.Errorf("Request.Proxy.ConnectTimeout should be > 0, value: %v", *c.ConnectTimeout)
+		return nil, fmt.Errorf("Request.Proxy.ConnectTimeout should be > 0, value: %v", *c.ConnectTimeout)
 	}
 	if *c.Block.FailureThreshold < 1 {
-		return fmt.Errorf("Request.Proxy.Block.FailureThreshold should be >= 1, value: %v", *c.Block.FailureThreshold)
+		return nil, fmt.Errorf("Request.Proxy.Block.FailureThreshold should be >= 1, value: %v", *c.Block.FailureThreshold)
 	}
 	if *c.Block.Cooldown <= 0 {
-		return fmt.Errorf("Request.Proxy.Block.Cooldown should be > 0, value: %v", *c.Block.Cooldown)
+		return nil, fmt.Errorf("Request.Proxy.Block.Cooldown should be > 0, value: %v", *c.Block.Cooldown)
 	}
 	if *c.Block.MaxCooldown < *c.Block.Cooldown {
-		return fmt.Errorf("Request.Proxy.Block.MaxCooldown (%v) should be >= Request.Proxy.Block.Cooldown (%v)", *c.Block.MaxCooldown, *c.Block.Cooldown)
+		return nil, fmt.Errorf("Request.Proxy.Block.MaxCooldown (%v) should be >= Request.Proxy.Block.Cooldown (%v)", *c.Block.MaxCooldown, *c.Block.Cooldown)
+	}
+	return poolIds, nil
+}
+
+func (p *RequestProxyPoolConfig) validateServerRefs(path string, serverIdxById map[string]int) error {
+	if len(p.Servers) == 0 {
+		return fmt.Errorf("%s.servers must not be empty", path)
+	}
+	seen := make(map[string]bool, len(p.Servers))
+	for i, member := range p.Servers {
+		if member.Ref == "" {
+			return fmt.Errorf("%s.servers[%d].ref is required", path, i)
+		}
+		if _, ok := serverIdxById[member.Ref]; !ok {
+			return fmt.Errorf("%s.servers[%d].ref: unknown server %q", path, i, member.Ref)
+		}
+		if seen[member.Ref] {
+			return fmt.Errorf("%s.servers[%d].ref %q is duplicated", path, i, member.Ref)
+		}
+		seen[member.Ref] = true
+		if member.Weight != nil {
+			if *p.Strategy == RequestProxyStrategyByOrder {
+				return fmt.Errorf("%s.servers[%d].weight is not supported with strategy %s", path, i, *p.Strategy)
+			}
+			if *member.Weight < 1 || *member.Weight > maxRequestProxyWeight {
+				return fmt.Errorf("%s.servers[%d].weight must be between 1 and %d, got %d", path, i, maxRequestProxyWeight, *member.Weight)
+			}
+		}
 	}
 	return nil
 }

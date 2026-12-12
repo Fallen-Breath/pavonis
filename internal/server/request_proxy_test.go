@@ -9,7 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Fallen-Breath/pavonis/internal/config"
 	"github.com/stretchr/testify/require"
+	"go.yaml.in/yaml/v3"
 )
 
 const testEventuallyTimeout = 5 * time.Second
@@ -39,14 +41,69 @@ func requireServed(t *testing.T, front *httptest.Server, destination *testDestin
 	}
 }
 
+func TestRequestProxySitePoolSelection(t *testing.T) {
+	destination := startTestDestination(t)
+	a := startTestForwardProxy(t, "a")
+	b := startTestForwardProxy(t, "b")
+	var cfg config.Config
+	require.NoError(t, yaml.Unmarshal([]byte(fmt.Sprintf(`
+request:
+  proxy:
+    default_pool: main
+    servers:
+      - {id: a, url: "%s"}
+      - {id: b, url: "%s"}
+    pools:
+      - id: other
+        servers: [{ref: b}]
+      - id: main
+        servers: [{ref: a}]
+sites:
+  - mode: http
+    host: default.test
+    settings: {destination: "%[3]s", redirect_action: none}
+  - mode: http
+    host: other.test
+    request_proxy_pool: other
+    settings: {destination: "%[3]s", redirect_action: none}
+  - mode: http
+    host: direct.test
+    request_proxy_pool: direct
+    settings: {destination: "%[3]s", redirect_action: none}
+`, a.URL, b.URL, destination.URL)), &cfg))
+	require.NoError(t, cfg.Init())
+	s, err := NewPavonisServer(&cfg)
+	require.NoError(t, err)
+	defer s.Shutdown()
+
+	for _, tc := range []struct{ host, via string }{
+		{"default.test", "a"},
+		{"other.test", "b"},
+		{"direct.test", ""},
+	} {
+		r := httptest.NewRequest(http.MethodGet, "/hello", nil)
+		r.Host = tc.host
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		require.Equal(t, http.StatusOK, w.Code, tc.host)
+		require.Equal(t, tc.via, destination.requireLastRequest(t).via, tc.host)
+	}
+}
+
 func TestRequestProxyPrefersFirstServer(t *testing.T) {
 	destination := startTestDestination(t)
 	p1 := startTestForwardProxy(t, "p1")
 	p2 := startTestForwardProxy(t, "p2")
 	front := startTestPavonis(t, fmt.Sprintf(`
+default_pool: main
+pools:
+  - id: main
+    servers: [{ref: p1}, {ref: p2}]
 servers:
-  - url: %s
-  - url: %s
+  - id: p1
+    url: %s
+  - id: p2
+    url: %s
 `, p1.URL, p2.URL), destination.URL)
 
 	requireServed(t, front, destination, "p1")
@@ -59,9 +116,15 @@ func TestRequestProxyFailsOverToNextServer(t *testing.T) {
 			destination := startTestDestination(t)
 			p2 := startTestForwardProxy(t, "p2")
 			front := startTestPavonis(t, fmt.Sprintf(`
+default_pool: main
+pools:
+  - id: main
+    servers: [{ref: p1}, {ref: p2}]
 servers:
-  - url: %s://%s
-  - url: %s
+  - id: p1
+    url: %s://%s
+  - id: p2
+    url: %s
 `, scheme, findUnusedLocalAddr(t), p2.URL), destination.URL)
 
 			requireServed(t, front, destination, "p2")
@@ -74,12 +137,20 @@ func TestRequestProxyFailsOverInPriorityOrder(t *testing.T) {
 	p3 := startTestForwardProxy(t, "p3")
 	p4 := startTestForwardProxy(t, "p4")
 	front := startTestPavonis(t, fmt.Sprintf(`
+default_pool: main
+pools:
+  - id: main
+    servers: [{ref: p1}, {ref: p2}, {ref: p3}, {ref: p4}]
 servers:
-  - url: http://%s
-  - url: http://%s
-  - url: %s
-  - url: %s
-`, findUnusedLocalAddr(t), findUnusedLocalAddr(t), p3.URL, p4.URL), destination.URL)
+  - id: p4
+    url: %s
+  - id: p3
+    url: %s
+  - id: p2
+    url: http://%s
+  - id: p1
+    url: http://%s
+`, p4.URL, p3.URL, findUnusedLocalAddr(t), findUnusedLocalAddr(t)), destination.URL)
 
 	requireServed(t, front, destination, "p3")
 	require.Empty(t, p4.Requests())
@@ -90,9 +161,15 @@ func TestRequestProxyFailsOverForHTTPSDestination(t *testing.T) {
 	t.Cleanup(destination.Close)
 	p2 := startTestForwardProxy(t, "p2")
 	front := startTestPavonis(t, fmt.Sprintf(`
+default_pool: main
+pools:
+  - id: main
+    servers: [{ref: p1}, {ref: p2}]
 servers:
-  - url: http://%s
-  - url: %s
+  - id: p1
+    url: http://%s
+  - id: p2
+    url: %s
 `, findUnusedLocalAddr(t), p2.URL), destination.URL)
 
 	// the request itself fails, since pavonis does not trust the test certificate of the destination,
@@ -108,9 +185,15 @@ func TestRequestProxyKeepsRequestBodyIntact(t *testing.T) {
 	destination := startTestDestination(t)
 	p2 := startTestForwardProxy(t, "p2")
 	front := startTestPavonis(t, fmt.Sprintf(`
+default_pool: main
+pools:
+  - id: main
+    servers: [{ref: p1}, {ref: p2}]
 servers:
-  - url: http://%s
-  - url: %s
+  - id: p1
+    url: http://%s
+  - id: p2
+    url: %s
 `, findUnusedLocalAddr(t), p2.URL), destination.URL)
 
 	// whether a failed request is sent again is not specified here,
@@ -130,9 +213,15 @@ func TestRequestProxySkipsBlockedServer(t *testing.T) {
 	destination := startTestDestination(t)
 	p2 := startTestForwardProxy(t, "p2")
 	front := startTestPavonis(t, fmt.Sprintf(`
+default_pool: main
+pools:
+  - id: main
+    servers: [{ref: p1}, {ref: p2}]
 servers:
-  - url: http://%s
-  - url: %s
+  - id: p1
+    url: http://%s
+  - id: p2
+    url: %s
 block:
   failure_threshold: 1
   cooldown: 1h
@@ -156,9 +245,15 @@ func TestRequestProxyReturnsToRecoveredServer(t *testing.T) {
 	p1Addr := findUnusedLocalAddr(t)
 	p2 := startTestForwardProxy(t, "p2")
 	front := startTestPavonis(t, fmt.Sprintf(`
+default_pool: main
+pools:
+  - id: main
+    servers: [{ref: p1}, {ref: p2}]
 servers:
-  - url: http://%s
-  - url: %s
+  - id: p1
+    url: http://%s
+  - id: p2
+    url: %s
 block:
   failure_threshold: 1
   cooldown: 100ms
@@ -179,10 +274,16 @@ func TestRequestProxyDirectFallback(t *testing.T) {
 	t.Run("enabled", func(t *testing.T) {
 		destination := startTestDestination(t)
 		front := startTestPavonis(t, fmt.Sprintf(`
+default_pool: main
+pools:
+  - id: main
+    direct_fallback: true
+    servers: [{ref: p1}, {ref: p2}]
 servers:
-  - url: http://%s
-  - url: http://%s
-direct_fallback: true
+  - id: p1
+    url: http://%s
+  - id: p2
+    url: http://%s
 `, findUnusedLocalAddr(t), findUnusedLocalAddr(t)), destination.URL)
 
 		requireServed(t, front, destination, "")
@@ -191,9 +292,15 @@ direct_fallback: true
 	t.Run("disabled", func(t *testing.T) {
 		destination := startTestDestination(t)
 		front := startTestPavonis(t, fmt.Sprintf(`
+default_pool: main
+pools:
+  - id: main
+    servers: [{ref: p1}, {ref: p2}]
 servers:
-  - url: http://%s
-  - url: http://%s
+  - id: p1
+    url: http://%s
+  - id: p2
+    url: http://%s
 block:
   failure_threshold: 1
   cooldown: 1h
@@ -226,9 +333,15 @@ func TestRequestProxyOnlyConnectionFailuresTriggerFailover(t *testing.T) {
 			badProxy, badProxyConnections := tc.startProxy(t)
 			p2 := startTestForwardProxy(t, "p2")
 			front := startTestPavonis(t, fmt.Sprintf(`
+default_pool: main
+pools:
+  - id: main
+    servers: [{ref: p1}, {ref: p2}]
 servers:
-  - url: %s
-  - url: %s
+  - id: p1
+    url: %s
+  - id: p2
+    url: %s
 block:
   failure_threshold: 1
   cooldown: 1h
@@ -257,10 +370,16 @@ func TestRequestProxyProxyProtocolFollowsSelectedServer(t *testing.T) {
 			destination := startTestDestination(t)
 			p2 := startTestForwardProxy(t, "p2")
 			front := startTestPavonis(t, fmt.Sprintf(`
+default_pool: main
+pools:
+  - id: main
+    servers: [{ref: p1}, {ref: p2}]
 servers:
-  - url: http://%s
+  - id: p1
+    url: http://%s
     proxy_protocol: v2
-  - url: %s
+  - id: p2
+    url: %s
     proxy_protocol: %s
 `, findUnusedLocalAddr(t), p2.URL, tc.proxyProtocol), destination.URL)
 
@@ -279,10 +398,15 @@ servers:
 	t.Run("direct", func(t *testing.T) {
 		destination := startTestDestination(t)
 		front := startTestPavonis(t, fmt.Sprintf(`
+default_pool: main
+pools:
+  - id: main
+    direct_fallback: true
+    servers: [{ref: p1}]
 servers:
-  - url: http://%s
+  - id: p1
+    url: http://%s
     proxy_protocol: v2
-direct_fallback: true
 `, findUnusedLocalAddr(t)), destination.URL)
 
 		requireServed(t, front, destination, "")
@@ -297,10 +421,16 @@ func TestRequestProxyIpHashUsesClientSubnet(t *testing.T) {
 	p1 := startTestForwardProxy(t, "p1")
 	p2 := startTestForwardProxy(t, "p2")
 	front := startTestPavonis(t, fmt.Sprintf(`
-strategy: ip_hash
+default_pool: main
+pools:
+  - id: main
+    strategy: ip_hash
+    servers: [{ref: p1}, {ref: p2}]
 servers:
-  - url: %s
-  - url: %s
+  - id: p1
+    url: %s
+  - id: p2
+    url: %s
 `, p1.URL, p2.URL), destination.URL)
 
 	used := make(map[string]bool)
@@ -323,10 +453,16 @@ func TestRequestProxyRandomUsesEveryServer(t *testing.T) {
 	p1 := startTestForwardProxy(t, "p1")
 	p2 := startTestForwardProxy(t, "p2")
 	front := startTestPavonis(t, fmt.Sprintf(`
-strategy: random
+default_pool: main
+pools:
+  - id: main
+    strategy: random
+    servers: [{ref: p1}, {ref: p2}]
 servers:
-  - url: %s
-  - url: %s
+  - id: p1
+    url: %s
+  - id: p2
+    url: %s
 `, p1.URL, p2.URL), destination.URL)
 
 	for i := 0; i < 50; i++ {

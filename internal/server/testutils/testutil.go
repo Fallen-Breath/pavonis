@@ -16,16 +16,20 @@ import (
 func NewRequestHelper(t testing.TB) *common.RequestHelper {
 	t.Helper()
 	mode := config.SiteModeSpeedTest
-	cfg := &config.Config{Sites: []*config.SiteConfig{{Mode: &mode, Host: config.SiteHosts{"*"}}}}
+	cfg := &config.Config{Sites: []*config.SiteConfig{{Id: "test", Mode: &mode, Host: config.SiteHosts{"*"}}}}
 	if err := cfg.Init(); err != nil {
 		t.Fatalf("init test config: %v", err)
 	}
 	factory, err := common.NewRequestHelperFactory(cfg)
 	if err != nil {
-		t.Fatalf("create test request helper: %v", err)
+		t.Fatalf("create test request helper factory: %v", err)
 	}
 	t.Cleanup(factory.Shutdown)
-	return factory.NewRequestHelper("test", nil)
+	helper, err := factory.NewRequestHelper(cfg.Sites[0])
+	if err != nil {
+		t.Fatalf("create test request helper: %v", err)
+	}
+	return helper
 }
 
 // NewRequestHelperWithTransport is like NewRequestHelper, but sends all upstream requests via the given transport
