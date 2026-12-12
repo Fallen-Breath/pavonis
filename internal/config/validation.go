@@ -120,7 +120,7 @@ func (cfg *Config) validateValues() error {
 			}
 			return nil
 		}
-		if err := checkProxyPool(siteCfg.RequestProxyPool, "request_proxy_pool"); err != nil {
+		if err := checkProxyPool(siteCfg.ProxyPool, "proxy_pool"); err != nil {
 			return err
 		}
 		if siteCfg.QuotaGroup != "" && !groupIds[siteCfg.QuotaGroup] {

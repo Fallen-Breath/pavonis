@@ -306,8 +306,8 @@ func TestInitRejectsInvalidSiteValues(t *testing.T) {
 		}}, "cannot <= 0"},
 		{"ip pool without subnet", &Config{Request: &RequestConfig{IpPool: &IpPoolConfig{Enabled: true}}}, "no subnets"},
 		{"unknown site proxy pool", &Config{Sites: []*SiteConfig{{
-			Mode: ToPtr(SiteModeSpeedTest), Host: SiteHosts{"*"}, RequestProxyPool: ToPtr("missing"),
-		}}}, "sites[0].request_proxy_pool"},
+			Mode: ToPtr(SiteModeSpeedTest), Host: SiteHosts{"*"}, ProxyPool: ToPtr("missing"),
+		}}}, "sites[0].proxy_pool"},
 		{"unknown single registry blob proxy pool", &Config{Sites: []*SiteConfig{{
 			Mode: ToPtr(SiteModeContainerRegistrySingle), Host: SiteHosts{"*"}, SelfUrl: "https://proxy.test",
 			Settings: &ContainerRegistrySingleSiteSettings{BlobProxyPool: ToPtr("missing")},

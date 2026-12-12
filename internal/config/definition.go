@@ -109,16 +109,16 @@ type StaticFileConfig struct {
 }
 
 type SiteConfig struct {
-	Id               string              `yaml:"id"`
-	Mode             *SiteMode           `yaml:"mode"`
-	Host             SiteHosts           `yaml:"host"`
-	SelfUrl          string              `yaml:"self_url"` // only scheme + host, not path (excluding path_prefix), not trailing '/'
-	PathPrefix       string              `yaml:"path_prefix"`
-	QuotaGroup       string              `yaml:"quota_group"`
-	IpPoolStrategy   *IpPoolStrategy     `yaml:"ip_pool_strategy"`
-	RequestProxyPool *string             `yaml:"request_proxy_pool"`
-	StaticFiles      []*StaticFileConfig `yaml:"static_files"`
-	Settings         interface{}         `yaml:"settings"`
+	Id             string              `yaml:"id"`
+	Mode           *SiteMode           `yaml:"mode"`
+	Host           SiteHosts           `yaml:"host"`
+	SelfUrl        string              `yaml:"self_url"` // only scheme + host, not path (excluding path_prefix), not trailing '/'
+	PathPrefix     string              `yaml:"path_prefix"`
+	QuotaGroup     string              `yaml:"quota_group"`
+	IpPoolStrategy *IpPoolStrategy     `yaml:"ip_pool_strategy"`
+	ProxyPool      *string             `yaml:"proxy_pool"`
+	StaticFiles    []*StaticFileConfig `yaml:"static_files"`
+	Settings       interface{}         `yaml:"settings"`
 
 	file string // only set on an unresolved site reference
 }

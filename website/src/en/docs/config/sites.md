@@ -20,7 +20,7 @@ Each site shares the following common fields:
 | `path_prefix` | `string` | No | Path prefix for running multiple sites on one host. Must start with `/` and not end with `/`. Matches whole path segments: `/pypi` matches `/pypi` and `/pypi/...`, but not `/pypi2`. Special characters such as non-ASCII must be URL-escaped, e.g. `/%E4%B8%AD`. Empty matches all paths |
 | `quota_group` | `string` | No | The [quota group](./resource-limit#quotagroupconfig-quota-group) of this site. If omitted, only `global` applies |
 | `ip_pool_strategy` | [`IpPoolStrategy`](./request#ippoolconfig-ip-pool) | No | IP pool outbound strategy for this site, overrides global `request.ip_pool.default_strategy`. Requires the global IP pool to be enabled |
-| `request_proxy_pool` | `string` | No | The [request proxy pool](./request#requestproxypoolconfig) used by this site, overrides global `request.proxy.default_pool`. Set `direct` for direct connections |
+| `proxy_pool` | `string` | No | The [request proxy pool](./request#requestproxypoolconfig) used by this site, overrides global `request.proxy.default_pool`. Set `direct` for direct connections |
 | `static_files` | [`[]StaticFileConfig`](#staticfileconfig-static-files) | No | Local files or fixed content served directly at given paths of this site |
 | `settings` | `object` | Depends | Mode-specific settings, documented on each mode's page |
 

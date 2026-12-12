@@ -19,11 +19,11 @@ order: 2
 
 ## RequestProxyConfig (请求代理)
 
-让上游请求经过代理服务器。先在 `servers` 中定义代理服务器，再在 `pools` 中组合成代理池并配置选择与回退策略。所有请求默认直连，通过 `default_pool` 或站点的 [`request_proxy_pool`](./sites) 指定要使用的代理池。
+让上游请求经过代理服务器。先在 `servers` 中定义代理服务器，再在 `pools` 中组合成代理池并配置选择与回退策略。所有请求默认直连，通过 `default_pool` 或站点的 [`proxy_pool`](./sites) 指定要使用的代理池。
 
 | 字段 | 类型 | 默认值 | 说明 |
 |------|------|--------|------|
-| `default_pool` | `string` | `direct` | 全局默认使用的代理池 `id`，填 `direct` 表示直连，可被站点的 `request_proxy_pool` 覆盖 |
+| `default_pool` | `string` | `direct` | 全局默认使用的代理池 `id`，填 `direct` 表示直连，可被站点的 `proxy_pool` 覆盖 |
 | `servers` | [`[]RequestProxyServerConfig`](#requestproxyserverconfig) | `[]` | 代理服务器列表 |
 | `pools` | [`[]RequestProxyPoolConfig`](#requestproxypoolconfig) | `[]` | 代理池列表 |
 | `connect_timeout` | `duration` | `5s` | 连接代理服务器的超时时间 |
@@ -41,7 +41,7 @@ order: 2
 
 | 字段 | 类型 | 默认值 | 说明 |
 |------|------|--------|------|
-| `id` | `string` | 必填 | 代理池唯一标识，不能使用保留名 `direct`，供 `default_pool` 和站点的 `request_proxy_pool` 引用 |
+| `id` | `string` | 必填 | 代理池唯一标识，不能使用保留名 `direct`，供 `default_pool` 和站点的 `proxy_pool` 引用 |
 | `strategy` | `RequestProxyStrategy` | `by_order` | 从池内多个代理中选择的方式，见下方 |
 | `direct_fallback` | `bool` | `false` | 池内所有代理都不可用时，是否改为直连 |
 | `servers` | [`[]RequestProxyPoolMemberConfig`](#requestproxypoolmemberconfig) | 必填 | 池内使用的代理服务器列表 |
@@ -237,16 +237,16 @@ request:
 
 sites:
   - host: gh.example.com
-    mode: github                   # 沿用 default_pool 指定的 main
+    mode: github           # 沿用 default_pool 指定的 main
 
   - host: docker.example.com
     mode: container_registry_single
     self_url: https://docker.example.com
-    request_proxy_pool: secondary  # 此站点使用 secondary
+    proxy_pool: secondary  # 此站点使用 secondary
 
   - host: pypi.example.com
     mode: pypi
-    request_proxy_pool: direct     # 此站点直连
+    proxy_pool: direct     # 此站点直连
 ```
 
 ### 配置 IP 池（随机策略）

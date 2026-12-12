@@ -35,4 +35,4 @@ pool:  proxy1 ── 屏蔽中，跳过
 全部不可用 ──► 启用 direct_fallback ？ 直连上游 : 返回错误
 ```
 
-配置方式见 [`RequestProxyConfig`](../config/request#requestproxyconfig-请求代理) 与站点的 [`request_proxy_pool`](../config/sites)。
+配置方式见 [`RequestProxyConfig`](../config/request#requestproxyconfig-请求代理) 与站点的 [`proxy_pool`](../config/sites)。

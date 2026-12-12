@@ -19,11 +19,11 @@ The `request` section configures how Pavonis sends outbound requests to upstream
 
 ## RequestProxyConfig (Request Proxy)
 
-Routes upstream requests through proxy servers. Define proxy servers in `servers` and group them into pools with selection and fallback policies in `pools`. Requests connect directly by default, and use the pool set by `default_pool` or a site's [`request_proxy_pool`](./sites).
+Routes upstream requests through proxy servers. Define proxy servers in `servers` and group them into pools with selection and fallback policies in `pools`. Requests connect directly by default, and use the pool set by `default_pool` or a site's [`proxy_pool`](./sites).
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `default_pool` | `string` | `direct` | Global default proxy pool `id`, or `direct` for direct connections, overridable per site with `request_proxy_pool` |
+| `default_pool` | `string` | `direct` | Global default proxy pool `id`, or `direct` for direct connections, overridable per site with `proxy_pool` |
 | `servers` | [`[]RequestProxyServerConfig`](#requestproxyserverconfig) | `[]` | Proxy servers |
 | `pools` | [`[]RequestProxyPoolConfig`](#requestproxypoolconfig) | `[]` | Proxy pools |
 | `connect_timeout` | `duration` | `5s` | Timeout for connecting to a proxy |
@@ -41,7 +41,7 @@ Routes upstream requests through proxy servers. Define proxy servers in `servers
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `id` | `string` | required | Unique proxy pool identifier, cannot be the reserved name `direct`, referenced by `default_pool` and site `request_proxy_pool` |
+| `id` | `string` | required | Unique proxy pool identifier, cannot be the reserved name `direct`, referenced by `default_pool` and site `proxy_pool` |
 | `strategy` | `RequestProxyStrategy` | `by_order` | How to choose among proxies in the pool, see below |
 | `direct_fallback` | `bool` | `false` | Connect directly when all proxies in the pool are unavailable |
 | `servers` | [`[]RequestProxyPoolMemberConfig`](#requestproxypoolmemberconfig) | required | Proxy servers in this pool |
@@ -237,16 +237,16 @@ request:
 
 sites:
   - host: gh.example.com
-    mode: github                   # inherits main from default_pool
+    mode: github           # inherits main from default_pool
 
   - host: docker.example.com
     mode: container_registry_single
     self_url: https://docker.example.com
-    request_proxy_pool: secondary  # uses secondary
+    proxy_pool: secondary  # uses secondary
 
   - host: pypi.example.com
     mode: pypi
-    request_proxy_pool: direct     # connects directly
+    proxy_pool: direct     # connects directly
 ```
 
 ### Configure IP Pool (Random Strategy)

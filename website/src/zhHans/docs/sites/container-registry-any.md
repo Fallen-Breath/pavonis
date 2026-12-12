@@ -40,7 +40,7 @@ containerd 的透明镜像（在 `hosts.toml` 中配置 mirror）无法使用本
 
 | 字段 | 类型 | 默认值 | 说明 |
 |------|------|--------|------|
-| `blob_proxy_pool` | `string` | 同站点的 [`request_proxy_pool`](../config/sites) | Blob 请求使用的[请求代理池](../config/request#requestproxypoolconfig)，填 `direct` 表示直连 |
+| `blob_proxy_pool` | `string` | 同站点的 [`proxy_pool`](../config/sites) | Blob 请求使用的[请求代理池](../config/request#requestproxypoolconfig)，填 `direct` 表示直连 |
 | `allow_list` | `bool` | `false` | 是否允许 `tags/list`、`referrers` 接口 |
 | `repos_whitelist` | `[]string` | `[]` | 仓库白名单（包含 registry 主机名） |
 | `repos_blacklist` | `[]string` | `[]` | 仓库黑名单（包含 registry 主机名） |

@@ -119,8 +119,8 @@ func (f *RequestHelperFactory) NewRequestHelper(site *config.SiteConfig) (*Reque
 	}
 
 	poolId := f.cfg.Request.Proxy.DefaultPool
-	if site.RequestProxyPool != nil {
-		poolId = site.RequestProxyPool
+	if site.ProxyPool != nil {
+		poolId = site.ProxyPool
 	}
 	pool, err := f.proxyPools.Lookup(*poolId)
 	if err != nil {

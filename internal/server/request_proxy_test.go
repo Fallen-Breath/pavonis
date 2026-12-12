@@ -64,11 +64,11 @@ sites:
     settings: {destination: "%[3]s", redirect_action: none}
   - mode: http
     host: other.test
-    request_proxy_pool: other
+    proxy_pool: other
     settings: {destination: "%[3]s", redirect_action: none}
   - mode: http
     host: direct.test
-    request_proxy_pool: direct
+    proxy_pool: direct
     settings: {destination: "%[3]s", redirect_action: none}
 `, a.URL, b.URL, destination.URL)), &cfg))
 	require.NoError(t, cfg.Init())
@@ -108,7 +108,7 @@ sites:
   - mode: container_registry_single
     host: single.test
     self_url: https://single.test
-    request_proxy_pool: main
+    proxy_pool: main
     settings:
       upstream_v2_url: "%[3]s/v2"
       allow_push: true
@@ -116,12 +116,12 @@ sites:
   - mode: container_registry_single
     host: inherit.test
     self_url: https://inherit.test
-    request_proxy_pool: main
+    proxy_pool: main
     settings: {upstream_v2_url: "%[3]s/v2"}
   - mode: container_registry_any
     host: any.test
     self_url: https://any.test
-    request_proxy_pool: main
+    proxy_pool: main
     settings: {blob_proxy_pool: blobs}
 `, a.URL, b.URL, destination.URL)), &cfg))
 	require.NoError(t, cfg.Init())

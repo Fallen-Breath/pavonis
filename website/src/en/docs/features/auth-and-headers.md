@@ -35,4 +35,4 @@ pool:  proxy1 ── blocked, skipped
 all unavailable ──► direct_fallback enabled ? connect directly : return error
 ```
 
-For configuration, see [`RequestProxyConfig`](../config/request#requestproxyconfig-request-proxy) and site [`request_proxy_pool`](../config/sites).
+For configuration, see [`RequestProxyConfig`](../config/request#requestproxyconfig-request-proxy) and site [`proxy_pool`](../config/sites).

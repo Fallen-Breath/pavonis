@@ -79,7 +79,7 @@ func (cfg *Config) Dump() {
 		table.add("network",
 			includeStringIf(siteCfg.SelfUrl != "", "self url "+siteCfg.SelfUrl),
 			prefixOptionalString("ip pool", siteCfg.IpPoolStrategy),
-			prefixOptionalString("proxy pool", siteCfg.RequestProxyPool),
+			prefixOptionalString("proxy pool", siteCfg.ProxyPool),
 		)
 		table.log()
 	}

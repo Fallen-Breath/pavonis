@@ -20,7 +20,7 @@ order: 5
 | `path_prefix` | `string` | 否 | 路径前缀，用于在同一主机下运行多个站点。必须以 `/` 开头，不能以 `/` 结尾。按完整路径段匹配：`/pypi` 匹配 `/pypi` 和 `/pypi/...`，不匹配 `/pypi2`。含中文等特殊字符时需按 URL 编码填写，如 `/%E4%B8%AD`。不填则匹配所有路径 |
 | `quota_group` | `string` | 否 | 站点所属的[配额组](./resource-limit#quotagroupconfig-配额组)。不填则只受 `global` 约束 |
 | `ip_pool_strategy` | [`IpPoolStrategy`](./request#ippoolconfig-ip-池) | 否 | 此站点的 IP 池出站策略，覆盖全局 `request.ip_pool.default_strategy`。需先启用全局 IP 池 |
-| `request_proxy_pool` | `string` | 否 | 此站点使用的[请求代理池](./request#requestproxypoolconfig)，覆盖全局 `request.proxy.default_pool`。填 `direct` 表示直连 |
+| `proxy_pool` | `string` | 否 | 此站点使用的[请求代理池](./request#requestproxypoolconfig)，覆盖全局 `request.proxy.default_pool`。填 `direct` 表示直连 |
 | `static_files` | [`[]StaticFileConfig`](#staticfileconfig-静态文件) | 否 | 在本站的指定路径上直接返回本地文件或固定内容 |
 | `settings` | `object` | 视模式而定 | 各模式特有的配置，详见各[站点模式](../sites/)页面 |
 
