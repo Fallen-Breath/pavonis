@@ -111,7 +111,7 @@ func (c *proxyCandidate) isBlocked(now time.Time) bool {
 	return c.blockState != nil && c.blockState.isBlocked(now)
 }
 
-// proxyDialError marks errors returned by our DialContext, so that RoundTrip errors caused by them can be recognized.
+// proxyDialError marks dial failures eligible for failover. A SOCKS5 rejection may be specific to the target.
 // http.Transport keeps the dial error in the error chain, but this is not documented.
 // If that ever changes, requests are just not resent via another candidate
 type proxyDialError struct {

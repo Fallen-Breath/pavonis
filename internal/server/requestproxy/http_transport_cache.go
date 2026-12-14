@@ -7,10 +7,10 @@ import (
 	"github.com/Fallen-Breath/pavonis/internal/utils"
 	proxyproto "github.com/pires/go-proxyproto"
 	log "github.com/sirupsen/logrus"
+	"golang.org/x/net/proxy"
 	"net"
 	"net/http"
 	"net/netip"
-	"net/url"
 	"sync"
 	"syscall"
 	"time"
@@ -191,9 +191,13 @@ func (c *HttpTransportCache) acquireTransport(candidate *proxyCandidate, opts Tr
 	}
 	entry, ok := c.cache.Load(key)
 	if !ok {
+		transport, err := newProxyCandidateTransport(candidate, localAddress, proxyProtocolHeader, opts.CheckDirectDialAddr)
+		if err != nil {
+			return nil, nil, err
+		}
 		entry = &transportEntry{
 			localAddress: localAddress,
-			transport:    newProxyCandidateTransport(candidate, localAddress, proxyProtocolHeader, opts.CheckDirectDialAddr),
+			transport:    transport,
 			lastUsed:     time.Now(),
 			inUseCount:   0,
 		}
@@ -214,7 +218,17 @@ func (c *HttpTransportCache) acquireTransport(candidate *proxyCandidate, opts Tr
 	return entry.(*transportEntry).transport, releaseFunc, nil
 }
 
-func newProxyCandidateTransport(candidate *proxyCandidate, localAddress net.IP, proxyProtocolHeader *proxyproto.Header, checkDirectDialAddr func(netip.AddrPort) error) *http.Transport {
+type dialContextFunc func(context.Context, string, string) (net.Conn, error)
+
+func (f dialContextFunc) Dial(network, addr string) (net.Conn, error) {
+	return f(context.Background(), network, addr)
+}
+
+func (f dialContextFunc) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+	return f(ctx, network, addr)
+}
+
+func newProxyCandidateTransport(candidate *proxyCandidate, localAddress net.IP, proxyProtocolHeader *proxyproto.Header, checkDirectDialAddr func(netip.AddrPort) error) (*http.Transport, error) {
 	var localAddr net.Addr
 	if localAddress != nil {
 		localAddr = &net.TCPAddr{IP: localAddress}
@@ -237,45 +251,65 @@ func newProxyCandidateTransport(candidate *proxyCandidate, localAddress net.IP, 
 	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
 		conn, err := dialer.DialContext(ctx, network, addr)
 		if err != nil {
-			return nil, err
+			return nil, &proxyDialError{err: err}
 		}
 		if proxyProtocolHeader != nil {
-			_ = conn.SetWriteDeadline(time.Now().Add(dialer.Timeout))
+			deadline, ok := ctx.Deadline()
+			if !ok {
+				deadline = time.Now().Add(dialer.Timeout)
+			}
+			_ = conn.SetWriteDeadline(deadline)
 			_, err = proxyProtocolHeader.WriteTo(conn)
 			_ = conn.SetWriteDeadline(time.Time{})
 			if err != nil {
 				_ = conn.Close()
-				return nil, fmt.Errorf("failed to write PROXY protocol header to proxy: %w", err)
+				return nil, &proxyDialError{err: fmt.Errorf("failed to write PROXY protocol header to proxy: %w", err)}
 			}
 		}
 		return conn, nil
 	}
 
+	// net/http negotiates SOCKS5 after DialContext returns, outside our dial timeout.
+	proxyUrl := candidate.proxyUrl
+	if proxyUrl != nil && (proxyUrl.Scheme == "socks5" || proxyUrl.Scheme == "socks5h") {
+		socks, err := proxy.FromURL(proxyUrl, dialContextFunc(dial))
+		if err != nil {
+			return nil, err
+		}
+		socksDialer := socks.(proxy.ContextDialer)
+		proxyUrl = nil
+		dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			ctx, cancel := context.WithTimeout(ctx, candidate.dialTimeout)
+			defer cancel()
+			conn, err := socksDialer.DialContext(ctx, network, addr)
+			if netErr, ok := err.(net.Error); ok && netErr.Timeout() {
+				return nil, &proxyDialError{err: err}
+			}
+			return conn, err
+		}
+	}
+
 	return &http.Transport{
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			conn, err := dial(ctx, network, addr)
-			if err != nil {
-				if candidate.blockState != nil && ctx.Err() == nil {
-					// a done ctx means the dial was abandoned by our side, so it's not the proxy's fault
+			if candidate.blockState != nil && ctx.Err() == nil {
+				var dialErr *proxyDialError
+				if errors.As(err, &dialErr) {
 					candidate.blockState.recordDialFailure(time.Now(), err)
+				} else {
+					candidate.blockState.resetDialFailureState()
 				}
-				return nil, &proxyDialError{err: err}
 			}
-			if candidate.blockState != nil {
-				candidate.blockState.resetDialFailureState()
-			}
-			return conn, nil
+			return conn, err
 		},
-		Proxy: func(req *http.Request) (*url.URL, error) {
-			return candidate.proxyUrl, nil
-		},
+		Proxy:                 http.ProxyURL(proxyUrl),
 		TLSHandshakeTimeout:   10 * time.Second,
 		ResponseHeaderTimeout: 10 * time.Second,
 		IdleConnTimeout:       90 * time.Second,
 		MaxIdleConns:          32,
 		MaxIdleConnsPerHost:   32,
 		MaxConnsPerHost:       4,
-	}
+	}, nil
 }
 
 func (c *HttpTransportCache) Shutdown() {
