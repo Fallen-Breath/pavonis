@@ -134,7 +134,7 @@ func (t *proxyFailoverTransport) RoundTrip(req *http.Request) (*http.Response, e
 		if next == nil {
 			return nil, err
 		}
-		log.Infof("Failed to connect to request proxy %s, sending the request via %s instead: %v", candidate.name, next.name, err)
+		log.WithField("Kind", dialErr.kind).Infof("Request proxy %s dial failed, sending the request via %s instead: %v", candidate.name, next.name, err)
 		candidate = next
 	}
 }
@@ -251,7 +251,7 @@ func newProxyCandidateTransport(candidate *proxyCandidate, localAddress net.IP, 
 	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
 		conn, err := dialer.DialContext(ctx, network, addr)
 		if err != nil {
-			return nil, &proxyDialError{err: err}
+			return nil, &proxyDialError{kind: DialFailureConnect, err: err}
 		}
 		if proxyProtocolHeader != nil {
 			deadline, ok := ctx.Deadline()
@@ -263,7 +263,7 @@ func newProxyCandidateTransport(candidate *proxyCandidate, localAddress net.IP, 
 			_ = conn.SetWriteDeadline(time.Time{})
 			if err != nil {
 				_ = conn.Close()
-				return nil, &proxyDialError{err: fmt.Errorf("failed to write PROXY protocol header to proxy: %w", err)}
+				return nil, &proxyDialError{kind: DialFailureConnect, err: fmt.Errorf("failed to write PROXY protocol header to proxy: %w", err)}
 			}
 		}
 		return conn, nil
@@ -283,7 +283,7 @@ func newProxyCandidateTransport(candidate *proxyCandidate, localAddress net.IP, 
 			defer cancel()
 			conn, err := socksDialer.DialContext(ctx, network, addr)
 			if netErr, ok := err.(net.Error); ok && netErr.Timeout() {
-				return nil, &proxyDialError{err: err}
+				return nil, &proxyDialError{kind: DialFailureHandshake, err: err}
 			}
 			return conn, err
 		}
@@ -295,7 +295,7 @@ func newProxyCandidateTransport(candidate *proxyCandidate, localAddress net.IP, 
 			if candidate.blockState != nil && ctx.Err() == nil {
 				var dialErr *proxyDialError
 				if errors.As(err, &dialErr) {
-					candidate.blockState.recordDialFailure(time.Now(), err)
+					candidate.blockState.recordDialFailure(time.Now(), dialErr)
 				} else {
 					candidate.blockState.resetDialFailureState()
 				}

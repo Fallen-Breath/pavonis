@@ -29,7 +29,7 @@ func NewPools(opts Options) (*Pools, error) {
 		servers: make(map[string]*proxyCandidate, len(opts.Servers)),
 	}
 	for _, server := range opts.Servers {
-		name := server.Url.Redacted()
+		name := fmt.Sprintf("%s (%s)", server.Id, server.Url.Redacted())
 		pools.servers[server.Id] = &proxyCandidate{
 			id:                   server.Id,
 			name:                 name,
@@ -67,11 +67,11 @@ func (p *Pools) Lookup(id string) (*Pool, error) {
 	return pool, nil
 }
 
-func (p *Pools) ReadRequestProxyBlockStates() map[string]bool {
+func (p *Pools) ReadRequestProxyBlockStates() map[string]DialFailureKind {
 	now := time.Now()
-	states := make(map[string]bool, len(p.servers))
+	states := make(map[string]DialFailureKind, len(p.servers))
 	for id, server := range p.servers {
-		states[id] = server.isBlocked(now)
+		states[id] = server.blockState.getBlockKind(now)
 	}
 	return states
 }

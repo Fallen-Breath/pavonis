@@ -136,7 +136,7 @@ func (f *RequestHelperFactory) NewRequestHelper(site *config.SiteConfig) (*Reque
 	}, nil
 }
 
-func (f *RequestHelperFactory) ReadRequestProxyBlockStates() map[string]bool {
+func (f *RequestHelperFactory) ReadRequestProxyBlockStates() map[string]requestproxy.DialFailureKind {
 	return f.proxyPools.ReadRequestProxyBlockStates()
 }
 

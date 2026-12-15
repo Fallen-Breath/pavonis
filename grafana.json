@@ -4134,6 +4134,14 @@
                 "1": {
                   "text": "Blocked",
                   "color": "red"
+                },
+                "2": {
+                  "text": "Blocked (connect)",
+                  "color": "red"
+                },
+                "3": {
+                  "text": "Blocked (handshake)",
+                  "color": "orange"
                 }
               }
             }
@@ -4153,7 +4161,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "pavonis_request_proxy_blocked{job=\"$job\",instance=\"$instance\"} and on (job, instance) (up{job=\"$job\",instance=\"$instance\"} == 1)",
+          "expr": "max without (kind) (pavonis_request_proxy_blocked{job=\"$job\",instance=\"$instance\",kind=\"\"} or 2 * pavonis_request_proxy_blocked{job=\"$job\",instance=\"$instance\",kind=\"connect\"} or 3 * pavonis_request_proxy_blocked{job=\"$job\",instance=\"$instance\",kind=\"handshake\"}) and on (job, instance) (up{job=\"$job\",instance=\"$instance\"} == 1)",
           "format": "time_series",
           "instant": false,
           "range": true,
@@ -4176,7 +4184,7 @@
           "sort": "none"
         }
       },
-      "description": "Block state at scrape time for each configured request proxy. This state applies to all sites on the selected instance."
+      "description": "Block state at scrape time for each configured request proxy, shared across sites. Connect means the connection to the proxy or the PROXY protocol header write failed. Handshake means the SOCKS5 handshake timed out. The label shows the failure that triggered the block."
     },
     {
       "id": 40,

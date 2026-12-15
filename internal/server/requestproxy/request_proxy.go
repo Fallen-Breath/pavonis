@@ -47,6 +47,13 @@ type Options struct {
 	Block          BlockOptions
 }
 
+type DialFailureKind string
+
+const (
+	DialFailureConnect   DialFailureKind = "connect"
+	DialFailureHandshake DialFailureKind = "handshake"
+)
+
 // failures is only reset by a successful dial, so after a block expires,
 // a single failure blocks the proxy again, with a doubled cooldown
 type proxyBlockState struct {
@@ -56,6 +63,7 @@ type proxyBlockState struct {
 	mu           sync.Mutex
 	failures     int
 	blockedUntil time.Time
+	blockedBy    DialFailureKind
 	nextCooldown time.Duration
 }
 
@@ -67,10 +75,13 @@ func newProxyBlockState(name string, opts BlockOptions) *proxyBlockState {
 	}
 }
 
-func (s *proxyBlockState) isBlocked(now time.Time) bool {
+func (s *proxyBlockState) getBlockKind(now time.Time) DialFailureKind {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return now.Before(s.blockedUntil)
+	if now.Before(s.blockedUntil) {
+		return s.blockedBy
+	}
+	return ""
 }
 
 func (s *proxyBlockState) resetDialFailureState() {
@@ -81,19 +92,26 @@ func (s *proxyBlockState) resetDialFailureState() {
 	}
 	s.failures = 0
 	s.blockedUntil = time.Time{}
+	s.blockedBy = ""
 	s.nextCooldown = s.opts.Cooldown
 }
 
 func (s *proxyBlockState) recordDialFailure(now time.Time, err error) {
+	kind := DialFailureConnect
+	if dialErr, ok := err.(*proxyDialError); ok {
+		kind = dialErr.kind
+	}
+	entry := log.WithField("Kind", kind)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.failures++
-	log.Debugf("Request proxy %s dial failed (consecutive failures: %d): %v", s.name, s.failures, err)
+	entry.Debugf("Request proxy %s dial failed (consecutive failures: %d): %v", s.name, s.failures, err)
 	if s.failures >= s.opts.FailureThreshold && !now.Before(s.blockedUntil) {
 		cooldown := s.nextCooldown
 		s.blockedUntil = now.Add(cooldown)
+		s.blockedBy = kind
 		s.nextCooldown = min(2*cooldown, s.opts.MaxCooldown)
-		log.Warnf("Request proxy %s blocked for %s after %d consecutive dial failures, last error: %v", s.name, cooldown, s.failures, err)
+		entry.Warnf("Request proxy %s blocked for %s after %d consecutive dial failures, last error: %v", s.name, cooldown, s.failures, err)
 	}
 }
 
@@ -108,14 +126,15 @@ type proxyCandidate struct {
 }
 
 func (c *proxyCandidate) isBlocked(now time.Time) bool {
-	return c.blockState != nil && c.blockState.isBlocked(now)
+	return c.blockState != nil && c.blockState.getBlockKind(now) != ""
 }
 
 // proxyDialError marks dial failures eligible for failover. A SOCKS5 rejection may be specific to the target.
 // http.Transport keeps the dial error in the error chain, but this is not documented.
 // If that ever changes, requests are just not resent via another candidate
 type proxyDialError struct {
-	err error
+	kind DialFailureKind
+	err  error
 }
 
 var _ error = &proxyDialError{}
